@@ -613,9 +613,10 @@ struct LauncherState {
       }
       ss << "\n";
     }
-    ss << "- **Config:** resolution=`" << config.resolution << "` scale=`"
-       << config.resolution_scale << "x` mode=`" << config.window_mode << "` vsync=`"
-       << (config.vsync ? "true" : "false") << "` unlock_fps=`"
+    ss << "- **Config:** driver=`" << config.gpu_driver << "` fast_gpu=`"
+       << (config.fast_gpu_mode ? "true" : "false") << "` resolution=`" << config.resolution
+       << "` scale=`" << config.resolution_scale << "x` mode=`" << config.window_mode
+       << "` vsync=`" << (config.vsync ? "true" : "false") << "` unlock_fps=`"
        << (config.unlock_fps ? "true" : "false") << "` gpu_adapter=`" << config.gpu_adapter
        << "` skip_intro=`" << (config.skip_intro ? "true" : "false") << "` overlay=`"
        << (config.show_overlay ? config.overlay_position : "off") << "` mods=`"
@@ -1122,37 +1123,44 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Presets Rapidos:");
         ImGui::SameLine();
-        if (ImGui::Button("Original (720p)")) {
-          state.config.resolution = "720p";
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.48f, 0.24f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.62f, 0.30f, 1.00f));
+        if (ImGui::Button("Desempenho (1080p + 1x)")) {
+          state.config.resolution = "1080p";
           state.config.resolution_scale = 1;
           state.config.window_mode = "borderless";
           state.config.fullscreen = true;
           state.config.vsync = true;
           state.config.unlock_fps = false;
-          state.SetToast("Preset 'Original (720p + 1x)' aplicado.", false, now_sec);
+          state.config.fast_gpu_mode = true;
+          state.config.log_level = "normal";
+          state.SetToast("Preset 'Desempenho (1080p + 1x + VSync + Log Normal)' aplicado.", false,
+                         now_sec);
         }
+        ImGui::PopStyleColor(2);
         ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.48f, 0.24f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.62f, 0.30f, 1.00f));
-        if (ImGui::Button("Recomendado (1080p + 2x)")) {
+        if (ImGui::Button("Qualidade (1080p + 2x)")) {
           state.config.resolution = "1080p";
           state.config.resolution_scale = 2;
           state.config.window_mode = "borderless";
           state.config.fullscreen = true;
           state.config.vsync = true;
           state.config.unlock_fps = false;
-          state.SetToast("Preset 'Recomendado (1080p + 2x)' aplicado.", false, now_sec);
+          state.config.fast_gpu_mode = true;
+          state.config.log_level = "normal";
+          state.SetToast("Preset 'Qualidade (1080p + 2x)' aplicado.", false, now_sec);
         }
-        ImGui::PopStyleColor(2);
         ImGui::SameLine();
-        if (ImGui::Button("Ultra (1440p / 4K)")) {
+        if (ImGui::Button("Ultra (1440p / 4K + 2x)")) {
           state.config.resolution = "4K";
-          state.config.resolution_scale = 3;
+          state.config.resolution_scale = 2;
           state.config.window_mode = "borderless";
           state.config.fullscreen = true;
           state.config.vsync = true;
           state.config.unlock_fps = false;
-          state.SetToast("Preset 'Ultra (4K + 3x)' aplicado.", false, now_sec);
+          state.config.fast_gpu_mode = true;
+          state.config.log_level = "normal";
+          state.SetToast("Preset 'Ultra (4K + 2x)' aplicado.", false, now_sec);
         }
 
         ImGui::Spacing();
@@ -1215,6 +1223,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::TableNextRow();
           ImGui::TableSetColumnIndex(0);
           ImGui::AlignTextToFramePadding();
+          ImGui::Text("Backend Grafico (API):");
+          ImGui::TableSetColumnIndex(1);
+          const char* drv_labels[] = {"Direct3D 12 (Padrao Windows)",
+                                      "Vulkan (Recomendado p/ GTX / maior FPS)"};
+          int drv_idx = (state.config.gpu_driver == "vulkan") ? 1 : 0;
+          ImGui::SetNextItemWidth(300.0f);
+          if (ImGui::Combo("##GpuDriverCombo", &drv_idx, drv_labels, 2)) {
+            state.config.gpu_driver = (drv_idx == 1) ? "vulkan" : "d3d12";
+          }
+          ImGui::SameLine(0.0f, 14.0f);
+          ImGui::Checkbox("Otimizar GPU (sem MemExport stall)", &state.config.fast_gpu_mode);
+
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::AlignTextToFramePadding();
           ImGui::Text("Resolucao Alvo:");
           ImGui::TableSetColumnIndex(1);
           const char* res_labels[] = {"720p (1280x720)", "1080p (1920x1080)", "1440p (2560x1440)",
@@ -1237,10 +1260,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::AlignTextToFramePadding();
           ImGui::Text("Escala Interna 3D:");
           ImGui::TableSetColumnIndex(1);
-          const char* scale_labels[] = {"1x (720p Nativo)", "2x (1440p Nitido)", "3x (4K Ultra)",
-                                        "4x (Extremo)"};
+          const char* scale_labels[] = {"1x (720p Nativo + 4x MSAA - Mais Rapido)",
+                                        "2x (1440p Nitido - Pesado em 4 GB VRAM)",
+                                        "3x (4K Ultra)", "4x (Extremo)"};
           int scale_idx = std::clamp(state.config.resolution_scale - 1, 0, 3);
-          ImGui::SetNextItemWidth(260.0f);
+          ImGui::SetNextItemWidth(340.0f);
           if (ImGui::Combo("##ScaleCombo", &scale_idx, scale_labels, 4)) {
             state.config.resolution_scale = scale_idx + 1;
           }
@@ -1272,10 +1296,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::Text("Sincronizacao / FPS:");
           ImGui::TableSetColumnIndex(1);
           ImGui::BeginDisabled(state.config.unlock_fps);
-          ImGui::Checkbox("VSync (evita screen tearing)", &state.config.vsync);
+          ImGui::Checkbox("VSync 60 Hz (Recomendado - evita 1kHz VBlank na CPU)",
+                          &state.config.vsync);
           ImGui::EndDisabled();
           ImGui::SameLine(0.0f, 18.0f);
-          if (ImGui::Checkbox("Destravar FPS (Unlock FPS)", &state.config.unlock_fps)) {
+          if (ImGui::Checkbox("Destravar FPS (Experimental)", &state.config.unlock_fps)) {
             if (state.config.unlock_fps) {
               state.config.vsync = false;
             }
@@ -1309,15 +1334,24 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::AlignTextToFramePadding();
           ImGui::Text("Nivel de Log:");
           ImGui::TableSetColumnIndex(1);
-          const char* log_labels[] = {"Normal (Info + Stubs/Erros)",
-                                      "Verbose (Debug + Dev completo)"};
+          const char* log_labels[] = {"Normal (Recomendado - Melhor FPS)",
+                                      "Verbose (Debug completo - Reduz FPS)"};
           int log_idx = (state.config.log_level == "verbose") ? 1 : 0;
-          ImGui::SetNextItemWidth(260.0f);
+          ImGui::SetNextItemWidth(300.0f);
           if (ImGui::Combo("##LogLevelCombo", &log_idx, log_labels, 2)) {
             state.config.log_level = (log_idx == 1) ? "verbose" : "normal";
           }
 
           ImGui::EndTable();
+        }
+
+        if (state.config.resolution_scale >= 2 || state.config.unlock_fps ||
+            state.config.log_level == "verbose") {
+          ImGui::Spacing();
+          ImGui::TextColored(
+              ImVec4(0.98f, 0.78f, 0.28f, 1.00f),
+              "Dica de FPS: para maior fluidez em GPUs de 4 GB (ex.: GTX 1650), use Escala 1x, "
+              "VSync ON, Log Normal e teste o backend Vulkan.");
         }
 
         ImGui::Spacing();

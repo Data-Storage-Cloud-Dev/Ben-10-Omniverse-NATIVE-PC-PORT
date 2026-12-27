@@ -114,6 +114,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "extracted") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "mods") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "update") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "saves") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "logs") | Out-Null
 
@@ -145,13 +146,15 @@ jobs:
             "saves_dir": "./saves",
             "mods_dir": "./mods",
             "resolution": "1080p",
-            "resolution_scale": 2,
+            "resolution_scale": 1,
             "window_mode": "borderless",
             "fullscreen": true,
             "vsync": true,
             "unlock_fps": false,
             "log_level": "normal",
             "gpu_adapter": -1,
+            "gpu_driver": "d3d12",
+            "fast_gpu_mode": true,
             "skip_intro": false,
             "show_overlay": false,
             "overlay_position": "top_left",
@@ -176,6 +179,11 @@ jobs:
           Coloque aqui subpastas de mods (ex.: mods\meu_mod\Configurations\...) com um
           mod.json opcional. Ative e ordene os mods pela aba "Mods" do OmniverseLauncher.
           '@ | Set-Content -Path (Join-Path $stageDir "mods\README.txt") -Encoding utf8
+
+          @'
+          Pasta opcional para Title Updates (montada automaticamente como UPDATE:\).
+          Mantenha vazia se nao estiver usando Title Updates.
+          '@ | Set-Content -Path (Join-Path $stageDir "update\README.txt") -Encoding utf8
 
           @'
           Esta pasta armazena os saves, perfis e caches locais gerados pelo jogo.

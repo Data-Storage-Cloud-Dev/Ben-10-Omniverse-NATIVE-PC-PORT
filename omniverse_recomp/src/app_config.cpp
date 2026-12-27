@@ -468,6 +468,9 @@ void NormalizeConfig(AppConfig& cfg) {
     cfg.gpu_adapter = -1;
   }
 
+  std::string gd = ToLowerAscii(cfg.gpu_driver);
+  cfg.gpu_driver = (gd == "vulkan") ? "vulkan" : "d3d12";
+
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
 
@@ -554,6 +557,8 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_bool("unlock_fps", cfg.unlock_fps);
   read_str("log_level", cfg.log_level);
   read_int("gpu_adapter", cfg.gpu_adapter);
+  read_str("gpu_driver", cfg.gpu_driver);
+  read_bool("fast_gpu_mode", cfg.fast_gpu_mode);
 
   read_bool("skip_intro", cfg.skip_intro);
   read_bool("show_overlay", cfg.show_overlay);
@@ -635,6 +640,8 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_bool("unlock_fps", cfg.unlock_fps);
   write_str("log_level", cfg.log_level);
   write_int("gpu_adapter", cfg.gpu_adapter);
+  write_str("gpu_driver", cfg.gpu_driver);
+  write_bool("fast_gpu_mode", cfg.fast_gpu_mode);
 
   write_bool("skip_intro", cfg.skip_intro);
   write_bool("show_overlay", cfg.show_overlay);

@@ -388,11 +388,11 @@ void LogStartupHeader(const SystemInfo& sys, const AppConfig& cfg, int active_gp
     REXLOG_WARN(" Log Rotate  : {}", rotation.error);
   }
   REXLOG_INFO(
-      " Video/Perf  : resolution={} ({}x{}) | scale={}x | mode={} | vsync={} | unlock_fps={} | "
-      "gpu_adapter={} (effective DXGI#{}) | log_level={}",
-      cfg.resolution, win_w, win_h, cfg.resolution_scale, cfg.window_mode,
-      cfg.vsync ? "on" : "off", cfg.unlock_fps ? "on" : "off", cfg.gpu_adapter, active_gpu_adapter,
-      cfg.log_level);
+      " Video/Perf  : driver={} | fast_gpu={} | resolution={} ({}x{}) | scale={}x | mode={} | "
+      "vsync={} | unlock_fps={} | gpu_adapter={} (effective DXGI#{}) | log_level={}",
+      cfg.gpu_driver, cfg.fast_gpu_mode ? "on" : "off", cfg.resolution, win_w, win_h,
+      cfg.resolution_scale, cfg.window_mode, cfg.vsync ? "on" : "off",
+      cfg.unlock_fps ? "on" : "off", cfg.gpu_adapter, active_gpu_adapter, cfg.log_level);
   REXLOG_INFO("======================================================================");
 }
 

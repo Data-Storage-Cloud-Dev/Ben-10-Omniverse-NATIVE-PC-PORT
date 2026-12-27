@@ -46,13 +46,15 @@ struct AppConfig {
   std::string saves_dir = "./saves";
   std::string mods_dir = "./mods";
   std::string resolution = "1080p";        // "720p", "1080p", "1440p", "4K"
-  int resolution_scale = 2;                // 1..4 (internal draw scale, 1 = 720p native)
+  int resolution_scale = 1;                // 1..4 (internal draw scale, 1 = 720p native)
   std::string window_mode = "borderless";  // "windowed", "borderless", "fullscreen"
   bool fullscreen = true;                  // mirrored with window_mode != "windowed"
   bool vsync = true;
   bool unlock_fps = false;
   std::string log_level = "normal";        // "normal", "verbose"
   int gpu_adapter = -1;                    // -1 = Auto (maior VRAM dedicada), >=0 = indice DXGI
+  std::string gpu_driver = "d3d12";        // "d3d12", "vulkan"
+  bool fast_gpu_mode = true;               // disables synchronous memexport readback stalls
 
   // QoL & Performance Overlay
   bool skip_intro = false;
