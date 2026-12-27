@@ -32,9 +32,10 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "omnitrix_emblem.h"
 
 #ifndef OMNIVERSE_BUILD_VERSION
-#define OMNIVERSE_BUILD_VERSION "0.1.0"
+#define OMNIVERSE_BUILD_VERSION "0.3.0"
 #endif
 #ifndef OMNIVERSE_GIT_COMMIT
 #define OMNIVERSE_GIT_COMMIT "unknown"
@@ -416,21 +417,76 @@ struct LogLine {
   LogSeverity severity = LogSeverity::kInfo;
 };
 
+bool ParseSessionTotalsLine(const std::string& line, size_t& out_err, size_t& out_warn,
+                            size_t& out_stub) {
+  const size_t pos = line.find("Totals: errors=");
+  if (pos == std::string::npos) {
+    return false;
+  }
+  unsigned long long e = 0, w = 0, s = 0;
+  if (std::sscanf(line.c_str() + pos, "Totals: errors=%llu | warnings=%llu | stubs=%llu", &e, &w,
+                  &s) == 3) {
+    out_err = static_cast<size_t>(e);
+    out_warn = static_cast<size_t>(w);
+    out_stub = static_cast<size_t>(s);
+    return true;
+  }
+  return false;
+}
+
+bool TryExtractRexLogLevel(const std::string& line, char& level_out) {
+  // ReXGlue format: "YYYY-MM-DD HH:MM:SS.mmm <L> <category> ..."
+  if (line.size() >= 26 && line[4] == '-' && line[7] == '-' && line[10] == ' ' &&
+      line[13] == ':' && line[16] == ':' && line[23] == ' ' && line[25] == ' ') {
+    level_out = line[24];
+    return true;
+  }
+  return false;
+}
+
 LogSeverity ClassifyLogLine(const std::string& line) {
-  if (ContainsCI(line, "stub") || ContainsCI(line, "unimplemented") ||
-      ContainsCI(line, "[STUB]")) {
-    return LogSeverity::kStub;
-  }
-  if (ContainsCI(line, " C ") || ContainsCI(line, " E ") || ContainsCI(line, "error") ||
-      ContainsCI(line, "critical") || ContainsCI(line, "fatal") || ContainsCI(line, "crash") ||
-      ContainsCI(line, "exception") || ContainsCI(line, "bug_check")) {
-    return LogSeverity::kError;
-  }
-  if (ContainsCI(line, " W ") || ContainsCI(line, "warn")) {
-    return LogSeverity::kWarn;
-  }
-  if (line.find("====") != std::string::npos) {
+  if (line.find("====") != std::string::npos || line.find("Totals: errors=") != std::string::npos) {
     return LogSeverity::kHeader;
+  }
+
+  // Never misclassify XEX import patching lines (e.g. WSAGetLastError, XamShowDirtyDiscErrorUI)
+  if (line.find("Patched function import") != std::string::npos ||
+      line.find("Patched variable import") != std::string::npos ||
+      line.find("GetProcAddressByOrdinal") != std::string::npos) {
+    return LogSeverity::kInfo;
+  }
+
+  char lvl = 0;
+  if (TryExtractRexLogLevel(line, lvl)) {
+    if (line.find("[STUB]") != std::string::npos) {
+      return LogSeverity::kStub;
+    }
+    if (lvl == 'C' || lvl == 'E') {
+      return LogSeverity::kError;
+    }
+    if (lvl == 'W') {
+      if (ContainsCI(line, "stub") || ContainsCI(line, "unimplemented")) {
+        return LogSeverity::kStub;
+      }
+      return LogSeverity::kWarn;
+    }
+    if (lvl == 'I') {
+      if (line.find("[DIAG]") != std::string::npos || line.find("[CRASH]") != std::string::npos ||
+          ContainsCI(line, "terminated abnormally")) {
+        return LogSeverity::kError;
+      }
+      if (line.find("[WARN]") != std::string::npos) {
+        return LogSeverity::kWarn;
+      }
+      if (line.find("[SHADER]") != std::string::npos || line.find("[IO]") != std::string::npos) {
+        return LogSeverity::kError;
+      }
+    }
+    return LogSeverity::kInfo;
+  }
+
+  if (ContainsCI(line, "[CRASH]") || ContainsCI(line, "FATAL") || ContainsCI(line, "BUG_CHECK")) {
+    return LogSeverity::kError;
   }
   return LogSeverity::kInfo;
 }
@@ -446,7 +502,7 @@ constexpr ControlRowSpec kControlRows[] = {
     {"X (Ataque Leve)", &omniverse::ControlConfig::key_x},
     {"Y (Ataque Pesado)", &omniverse::ControlConfig::key_y},
     {"LB (Ombro Esquerdo / Omnitrix)", &omniverse::ControlConfig::key_lb},
-    {"RB (Ombro Direito / Rook)", &omniverse::ControlConfig::key_rb},
+    {"RB (Ombro Direito)", &omniverse::ControlConfig::key_rb},
     {"LT (Gatilho Esquerdo)", &omniverse::ControlConfig::key_lt},
     {"RT (Gatilho Direito)", &omniverse::ControlConfig::key_rt},
     {"Start (Pausar / Menu)", &omniverse::ControlConfig::key_start},
@@ -576,10 +632,21 @@ struct LauncherState {
     if (!in.is_open()) {
       return;
     }
+    bool has_summary_totals = false;
+    size_t summary_errors = 0;
+    size_t summary_warns = 0;
+    size_t summary_stubs = 0;
     std::string line;
     while (std::getline(in, line)) {
       if (!line.empty() && line.back() == '\r') {
         line.pop_back();
+      }
+      size_t se = 0, sw = 0, ss = 0;
+      if (ParseSessionTotalsLine(line, se, sw, ss)) {
+        has_summary_totals = true;
+        summary_errors = se;
+        summary_warns = sw;
+        summary_stubs = ss;
       }
       LogLine item;
       item.severity = ClassifyLogLine(line);
@@ -592,6 +659,11 @@ struct LauncherState {
         ++count_stubs;
       }
       log_lines.push_back(std::move(item));
+    }
+    if (has_summary_totals) {
+      count_errors = summary_errors;
+      count_warns = summary_warns;
+      count_stubs = summary_stubs;
     }
   }
 
@@ -655,7 +727,7 @@ struct LauncherState {
   }
 };
 
-void ApplyOmniverseTheme() {
+void ApplyOmnitrixTheme() {
   ImGuiStyle& style = ImGui::GetStyle();
   ImGui::StyleColorsDark(&style);
 
@@ -819,6 +891,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
   DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark_mode,
                         sizeof(dark_mode));
 
+  HICON icon_big = omnitrix_ui::CreateOmnitrixWindowIcon(omnitrix_ui::OmnitrixEra::kOmniverse, 48);
+  HICON icon_small =
+      omnitrix_ui::CreateOmnitrixWindowIcon(omnitrix_ui::OmnitrixEra::kOmniverse, 16);
+  if (icon_big) {
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon_big));
+  }
+  if (icon_small) {
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon_small));
+  }
+
   if (!CreateDeviceD3D(hwnd)) {
     CleanupDeviceD3D();
     DestroyWindow(hwnd);
@@ -836,7 +918,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   io.IniFilename = nullptr;
 
-  ApplyOmniverseTheme();
+  ApplyOmnitrixTheme();
 
   ImFont* ui_font = nullptr;
   ImFont* title_font = nullptr;
@@ -960,45 +1042,58 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     // ===================== HEADER BANNER =====================
     ImGui::BeginChild("##HeaderCard", ImVec2(0, 0),
                       ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-    if (title_font) {
-      ImGui::PushFont(title_font);
-    }
-    ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f), "BEN 10: OMNIVERSE  |  NATIVE PC PORT");
-    if (title_font) {
-      ImGui::PopFont();
-    }
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.0f);
-    ImGui::TextDisabled("v%s (%s)  |  Title 44500802", OMNIVERSE_BUILD_VERSION,
-                        OMNIVERSE_GIT_COMMIT);
+    {
+      const ImVec2 header_origin = ImGui::GetCursorScreenPos();
+      constexpr float kEmblemRadius = 24.0f;
+      const ImVec2 emblem_center(header_origin.x + kEmblemRadius + 4.0f,
+                                 header_origin.y + kEmblemRadius + 3.0f);
+      omnitrix_ui::DrawOmnitrixEmblem(ImGui::GetWindowDrawList(), emblem_center, kEmblemRadius,
+                                      omnitrix_ui::OmnitrixEra::kOmniverse);
+      ImGui::Dummy(ImVec2(kEmblemRadius * 2.0f + 14.0f, kEmblemRadius * 2.0f + 6.0f));
+      ImGui::SameLine();
+      ImGui::BeginGroup();
+      if (title_font) {
+        ImGui::PushFont(title_font);
+      }
+      ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                         "BEN 10: OMNIVERSE  |  NATIVE PC PORT");
+      if (title_font) {
+        ImGui::PopFont();
+      }
+      ImGui::SameLine();
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.0f);
+      ImGui::TextDisabled("v%s (%s)  |  Title 44500802", OMNIVERSE_BUILD_VERSION,
+                          OMNIVERSE_GIT_COMMIT);
 
-    if (has_xex) {
-      ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f),
-                         "[OK] default.xex encontrado (%.2f MB)",
-                         static_cast<double>(xex_size) / (1024.0 * 1024.0));
-    } else {
-      ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
-                         "[ERRO] default.xex nao encontrado em %s",
-                         omniverse::PathToUtf8(resolved_game_root).c_str());
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled(" | ");
-    ImGui::SameLine();
-    if (!has_game_exe) {
-      ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
-                         "[ERRO] omniverse_recomp.exe ausente");
-    } else if (state.game_running) {
-      ImGui::TextColored(ImVec4(0.30f, 0.80f, 1.00f, 1.00f), "[EM EXECUCAO] PID %lu",
-                         static_cast<unsigned long>(state.game_pid));
-    } else {
-      ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f), "[PRONTO] omniverse_recomp.exe");
-    }
-    if (!state.config.enabled_mods.empty()) {
+      if (has_xex) {
+        ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f),
+                           "[OK] default.xex encontrado (%.2f MB)",
+                           static_cast<double>(xex_size) / (1024.0 * 1024.0));
+      } else {
+        ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
+                           "[ERRO] default.xex nao encontrado em %s",
+                           omniverse::PathToUtf8(resolved_game_root).c_str());
+      }
       ImGui::SameLine();
       ImGui::TextDisabled(" | ");
       ImGui::SameLine();
-      ImGui::TextColored(ImVec4(0.42f, 0.85f, 1.00f, 1.00f), "[MODS] %zu ativo(s)",
-                         state.config.enabled_mods.size());
+      if (!has_game_exe) {
+        ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
+                           "[ERRO] omniverse_recomp.exe ausente");
+      } else if (state.game_running) {
+        ImGui::TextColored(ImVec4(0.30f, 0.80f, 1.00f, 1.00f), "[EM EXECUCAO] PID %lu",
+                           static_cast<unsigned long>(state.game_pid));
+      } else {
+        ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f), "[PRONTO] omniverse_recomp.exe");
+      }
+      if (!state.config.enabled_mods.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled(" | ");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.42f, 0.85f, 1.00f, 1.00f), "[MODS] %zu ativo(s)",
+                           state.config.enabled_mods.size());
+      }
+      ImGui::EndGroup();
     }
     ImGui::EndChild();
 
@@ -1311,7 +1406,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::AlignTextToFramePadding();
           ImGui::Text("Inicializacao Rapida:");
           ImGui::TableSetColumnIndex(1);
-          ImGui::Checkbox("Pular videos de logos iniciais (CNi, D3P, Dolby, MBG, NBG, Vicious)",
+          ImGui::Checkbox("Pular videos de logos iniciais (Cartoon Network, D3P, Dolby, Monkey Bar, Namco, Vicious)",
                           &state.config.skip_intro);
 
           ImGui::TableNextRow();
@@ -1749,6 +1844,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     state.game_process = nullptr;
   }
 
+  if (icon_big) {
+    DestroyIcon(icon_big);
+  }
+  if (icon_small) {
+    DestroyIcon(icon_small);
+  }
   ImGui_ImplDX11_Shutdown();
   ImGui_ImplWin32_Shutdown();
   ImGui::DestroyContext();
