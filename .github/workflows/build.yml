@@ -222,7 +222,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Ben 10: Omniverse {0} (Windows x64)', github.ref_name) || 'Ben 10: Omniverse — Latest Windows x64 Build' }}
+          name: "${{ startsWith(github.ref, 'refs/tags/v') && format('Ben 10: Omniverse {0} (Windows x64)', github.ref_name) || 'Ben 10: Omniverse — Latest Windows x64 Build' }}"
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
           make_latest: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
           generate_release_notes: true
