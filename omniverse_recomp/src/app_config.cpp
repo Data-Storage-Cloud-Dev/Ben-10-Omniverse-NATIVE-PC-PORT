@@ -473,6 +473,8 @@ void NormalizeConfig(AppConfig& cfg) {
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
+  std::string lg = ToLowerAscii(cfg.language);
+  cfg.language = (lg == "en" || lg == "es") ? lg : "pt";
   if (cfg.fps_limit != 0 && cfg.fps_limit != 30 && cfg.fps_limit != 60 && cfg.fps_limit != 120) {
     cfg.fps_limit = 0;
   }
@@ -568,6 +570,7 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_bool("show_overlay", cfg.show_overlay);
   read_str("overlay_position", cfg.overlay_position);
   read_bool("discord_rpc", cfg.discord_rpc);
+  read_str("language", cfg.language);
 
   if (auto it = values.find("enabled_mods");
       it != values.end() && it->second.kind == JsonValue::Kind::kStringArray) {
@@ -653,6 +656,7 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_bool("show_overlay", cfg.show_overlay);
   write_str("overlay_position", cfg.overlay_position);
   write_bool("discord_rpc", cfg.discord_rpc);
+  write_str("language", cfg.language);
 
   out << "  \"enabled_mods\": [";
   for (size_t i = 0; i < cfg.enabled_mods.size(); ++i) {
