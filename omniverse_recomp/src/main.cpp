@@ -14,6 +14,7 @@
 
 #include "app_config.h"
 #include "diagnostics.h"
+#include "discord_rpc.h"
 #include "generated/default/omniverse_recomp_init.h"
 #include "metrics_overlay.h"
 #include "photo_mode.h"
@@ -246,6 +247,7 @@ class OmniverseRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     omniverse::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     omniverse::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
+    if (config_.discord_rpc) { omniverse::StartDiscordRichPresence("Ben 10: Omniverse", "Jogando no PC (ReXGlue)"); }
     auto overlay_res = omniverse::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
       REXLOG_WARN("Failed to register metrics overlay: {}", overlay_res.error().GetDescription());
@@ -298,7 +300,8 @@ class OmniverseRecompApp : public rex::app::TitleApp {
     if (is_fatal) {
       REXLOG_CRITICAL("Title terminated abnormally: reason={}", reason_name);
       omniverse::LogGuestContextIfBound("TitleExit");
-      diag_sink_.LogSessionSummary();
+      omniverse::StopDiscordRichPresence();
+    diag_sink_.LogSessionSummary();
       rex::log::Flush();
       rex::app::RequestShutdown(1);
     } else {
@@ -308,6 +311,7 @@ class OmniverseRecompApp : public rex::app::TitleApp {
   }
 
   void OnShutdown() override {
+    omniverse::StopDiscordRichPresence();
     diag_sink_.LogSessionSummary();
     rex::log::Flush();
     TitleApp::OnShutdown();
