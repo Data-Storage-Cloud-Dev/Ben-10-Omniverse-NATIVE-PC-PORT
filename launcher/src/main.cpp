@@ -1335,6 +1335,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.48f, 0.24f, 1.00f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.62f, 0.30f, 1.00f));
+        if (ImGui::Button("Turbo 60 FPS (Vulkan + 1x)")) {
+          state.config.gpu_driver = "vulkan";
+          state.config.resolution = "1080p";
+          state.config.resolution_scale = 1;
+          state.config.window_mode = "borderless";
+          state.config.fullscreen = true;
+          state.config.vsync = true;
+          state.config.unlock_fps = false;
+          state.config.fps_limit = 60;
+          state.config.fast_gpu_mode = true;
+          state.config.log_level = "normal";
+          state.SetToast("Preset Turbo 60 FPS (Vulkan + 1x + Log Normal) aplicado!", false, now_sec);
+        }
+        ImGui::SameLine();
         if (ImGui::Button("Desempenho (1080p + 1x)")) {
           state.config.resolution = "1080p";
           state.config.resolution_scale = 1;
