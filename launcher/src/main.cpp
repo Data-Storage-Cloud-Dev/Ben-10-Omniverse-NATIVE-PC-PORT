@@ -1408,6 +1408,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::TableSetColumnIndex(1);
           ImGui::Checkbox("Pular videos de logos iniciais (Cartoon Network, D3P, Dolby, Monkey Bar, Namco, Vicious)",
                           &state.config.skip_intro);
+          ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e status no Discord)",
+                          &state.config.discord_rpc);
 
           ImGui::TableNextRow();
           ImGui::TableSetColumnIndex(0);

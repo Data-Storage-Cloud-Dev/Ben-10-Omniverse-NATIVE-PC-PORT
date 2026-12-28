@@ -563,6 +563,7 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_bool("skip_intro", cfg.skip_intro);
   read_bool("show_overlay", cfg.show_overlay);
   read_str("overlay_position", cfg.overlay_position);
+  read_bool("discord_rpc", cfg.discord_rpc);
 
   if (auto it = values.find("enabled_mods");
       it != values.end() && it->second.kind == JsonValue::Kind::kStringArray) {
@@ -646,6 +647,7 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_bool("skip_intro", cfg.skip_intro);
   write_bool("show_overlay", cfg.show_overlay);
   write_str("overlay_position", cfg.overlay_position);
+  write_bool("discord_rpc", cfg.discord_rpc);
 
   out << "  \"enabled_mods\": [";
   for (size_t i = 0; i < cfg.enabled_mods.size(); ++i) {

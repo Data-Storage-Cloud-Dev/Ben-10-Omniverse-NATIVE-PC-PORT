@@ -60,6 +60,7 @@ struct AppConfig {
   bool skip_intro = false;
   bool show_overlay = false;
   std::string overlay_position = "top_left";  // "top_left", "top_right"
+  bool discord_rpc = true;
 
   // Mods (ordered by priority, first wins)
   std::vector<std::string> enabled_mods;
