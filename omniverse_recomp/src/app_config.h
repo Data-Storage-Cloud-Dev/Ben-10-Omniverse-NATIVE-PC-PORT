@@ -41,6 +41,17 @@ struct ControlConfig {
   std::string key_dpad_right = "Shift+Right";
 };
 
+struct CustomColorsConfig {
+  bool enabled = false;
+  int jacket_r = 50;
+  int jacket_g = 200;
+  int jacket_b = 80;
+  int omnitrix_r = 57;
+  int omnitrix_g = 255;
+  int omnitrix_b = 20;
+  bool neon_only_mode = false;  // true = only bright neon Omnitrix/HUD greens; false = full Ben/Aliens/HUD greens
+};
+
 struct AppConfig {
   std::string game_root = "./extracted";
   std::string saves_dir = "./saves";
@@ -63,6 +74,9 @@ struct AppConfig {
   std::string overlay_position = "top_left";  // "top_left", "top_right"
   bool discord_rpc = true;
   std::string language = "pt";  // "pt", "en", "es"
+
+  // Non-destructive Runtime GPU Texture Color Customizer (Ben, Omnitrix, HUD & Aliens)
+  CustomColorsConfig colors;
 
   // Mods (ordered by priority, first wins)
   std::vector<std::string> enabled_mods;
@@ -104,5 +118,11 @@ bool BackupSavesToZip(const std::filesystem::path& saves_dir,
                       const std::filesystem::path& backups_dir,
                       std::filesystem::path& out_zip_path, size_t& out_file_count,
                       std::string& error_out);
+
+bool SaveColorPresetJson(const std::filesystem::path& preset_path,
+                         const CustomColorsConfig& colors, std::string& error_out);
+bool LoadColorPresetJson(const std::filesystem::path& preset_path,
+                         CustomColorsConfig& out_colors, std::string& error_out);
+std::vector<std::string> ListColorPresets(const std::filesystem::path& presets_dir);
 
 }  // namespace omniverse

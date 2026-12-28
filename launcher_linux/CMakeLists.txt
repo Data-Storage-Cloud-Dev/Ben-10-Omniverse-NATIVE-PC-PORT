@@ -36,5 +36,5 @@ add_executable(
   "${SHARED_SRC_DIR}/app_config.cpp"
 )
 target_include_directories(OmniverseLauncher PRIVATE "${SHARED_SRC_DIR}")
-target_compile_definitions(OmniverseLauncher PRIVATE OMNIVERSE_BUILD_VERSION="0.7.0")
+target_compile_definitions(OmniverseLauncher PRIVATE OMNIVERSE_BUILD_VERSION="0.8.0")
 target_link_libraries(OmniverseLauncher PRIVATE imgui_sdl2_gl3 ${SDL2_LIBRARIES} OpenGL::GL dl pthread)

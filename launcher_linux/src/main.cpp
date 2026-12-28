@@ -153,6 +153,29 @@ int main(int, char**) {
         int fidx = 0;
         for (int i = 0; i < 4; ++i) if (cfg.fps_limit == fps_vals[i]) fidx = i;
         if (ImGui::Combo("FPS Cap", &fidx, fps_labels, 4)) cfg.fps_limit = fps_vals[fidx];
+        ImGui::Separator();
+        ImGui::Checkbox("Custom Colors (Live GPU DXT)", &cfg.colors.enabled);
+        ImGui::Checkbox("Neon Focus Only (Omnitrix & HUD)", &cfg.colors.neon_only_mode);
+        if (ImGui::Button("Original")) { cfg.colors.enabled = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Albedo")) { cfg.colors.enabled = true; cfg.colors.jacket_r = 200; cfg.colors.jacket_g = 32; cfg.colors.jacket_b = 32; cfg.colors.omnitrix_r = 255; cfg.colors.omnitrix_g = 24; cfg.colors.omnitrix_b = 24; }
+        ImGui::SameLine();
+        if (ImGui::Button("Ben 23")) { cfg.colors.enabled = true; cfg.colors.jacket_r = 30; cfg.colors.jacket_g = 120; cfg.colors.jacket_b = 230; cfg.colors.omnitrix_r = 0; cfg.colors.omnitrix_g = 216; cfg.colors.omnitrix_b = 255; }
+        ImGui::BeginDisabled(!cfg.colors.enabled);
+        float oc[3] = {cfg.colors.omnitrix_r / 255.f, cfg.colors.omnitrix_g / 255.f, cfg.colors.omnitrix_b / 255.f};
+        if (ImGui::ColorEdit3("Omnitrix / HUD", oc)) {
+          cfg.colors.omnitrix_r = static_cast<int>(oc[0] * 255.f + 0.5f);
+          cfg.colors.omnitrix_g = static_cast<int>(oc[1] * 255.f + 0.5f);
+          cfg.colors.omnitrix_b = static_cast<int>(oc[2] * 255.f + 0.5f);
+        }
+        float jc[3] = {cfg.colors.jacket_r / 255.f, cfg.colors.jacket_g / 255.f, cfg.colors.jacket_b / 255.f};
+        if (ImGui::ColorEdit3("Outfit / Aliens", jc)) {
+          cfg.colors.jacket_r = static_cast<int>(jc[0] * 255.f + 0.5f);
+          cfg.colors.jacket_g = static_cast<int>(jc[1] * 255.f + 0.5f);
+          cfg.colors.jacket_b = static_cast<int>(jc[2] * 255.f + 0.5f);
+        }
+        ImGui::EndDisabled();
+        ImGui::Separator();
         if (ImGui::Button("Turbo 60 FPS Preset (Vulkan + 1x)")) {
           cfg.gpu_driver = "vulkan";
           cfg.resolution = "1080p";
