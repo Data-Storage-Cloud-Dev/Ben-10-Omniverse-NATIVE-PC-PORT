@@ -1,10 +1,266 @@
 // omniverse_recomp - ReXGlue Recompiled Project Hooks
-// Ben 10: Omniverse (Vicious Engine / Monkey Bar Games, Title ID 44500802)
+// Ben 10: Omniverse (Vicious Engine 2 / Monkey Bar Games, Title ID 44500802)
 //
-// Add title-specific REX_HOOK / REX_DETOUR / REX_EXPORT patches here.
-// Note: Unlike Ben 10: AF - Vilgax Attacks, Ben 10: Omniverse does not invoke
-// NtQueryInformationFile(XFileSectorInformation). High-performance GPU exports
-// (NvOptimusEnablement / AmdPowerXpressRequestHighPerformance) are provided
-// automatically by rexglue_configure_target(omniverse_recomp).
+// Runtime GPU Texture Color Customizer:
+// Hooks sub_822F1AE0 (D3DDevice_SetTextureFetchConstant) to recolor decompressed
+// DXT1 / DXT3 / DXT5 textures in guest physical memory on first bind (zero FAAFFAAF
+// recompression needed, 0 MB extra disk space, zero edits to extracted/).
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <unordered_set>
+
+#include <rex/kernel/guest_memory.h>
+#include <rex/kernel/memory_view.h>
+#include <rex/kernel/title_runtime.h>
+#include <rex/logging/log_category.h>
+#include <rex/types.h>
+
+#include "gameplay_tweaks.h"
 #include "generated/default/omniverse_recomp_funcs.h"
+
+namespace {
+
+inline uint16_t Read16(const uint8_t* p, bool big_endian) {
+  if (big_endian) {
+    return static_cast<uint16_t>((static_cast<uint16_t>(p[0]) << 8) | p[1]);
+  }
+  return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
+}
+
+inline void Write16(uint8_t* p, uint16_t v, bool big_endian) {
+  if (big_endian) {
+    p[0] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+    p[1] = static_cast<uint8_t>(v & 0xFFu);
+  } else {
+    p[0] = static_cast<uint8_t>(v & 0xFFu);
+    p[1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+  }
+}
+
+void RgbToHsv(float r, float g, float b, float& h_deg, float& s, float& v) {
+  const float mx = std::max({r, g, b});
+  const float mn = std::min({r, g, b});
+  const float delta = mx - mn;
+  v = mx;
+  s = (mx > 1e-5f) ? (delta / mx) : 0.0f;
+  if (delta <= 1e-5f) {
+    h_deg = 0.0f;
+    return;
+  }
+  float h = 0.0f;
+  if (mx == r) {
+    h = 60.0f * std::fmod(((g - b) / delta), 6.0f);
+  } else if (mx == g) {
+    h = 60.0f * (((b - r) / delta) + 2.0f);
+  } else {
+    h = 60.0f * (((r - g) / delta) + 4.0f);
+  }
+  if (h < 0.0f) {
+    h += 360.0f;
+  }
+  h_deg = h;
+}
+
+void HsvToRgb(float h_deg, float s, float v, float& r, float& g, float& b) {
+  const float c = v * s;
+  const float h_prime = std::fmod(std::max(0.0f, h_deg), 360.0f) / 60.0f;
+  const float x = c * (1.0f - std::fabs(std::fmod(h_prime, 2.0f) - 1.0f));
+  const float m = v - c;
+  float r1 = 0.0f, g1 = 0.0f, b1 = 0.0f;
+  if (h_prime < 1.0f) {
+    r1 = c; g1 = x;
+  } else if (h_prime < 2.0f) {
+    r1 = x; g1 = c;
+  } else if (h_prime < 3.0f) {
+    g1 = c; b1 = x;
+  } else if (h_prime < 4.0f) {
+    g1 = x; b1 = c;
+  } else if (h_prime < 5.0f) {
+    r1 = x; b1 = c;
+  } else {
+    r1 = c; b1 = x;
+  }
+  r = std::clamp(r1 + m, 0.0f, 1.0f);
+  g = std::clamp(g1 + m, 0.0f, 1.0f);
+  b = std::clamp(b1 + m, 0.0f, 1.0f);
+}
+
+struct TargetHsv {
+  float h = 120.0f;
+  float s = 0.8f;
+  float v = 0.8f;
+};
+
+TargetHsv MakeTarget(int r, int g, int b) {
+  TargetHsv t;
+  RgbToHsv(std::clamp(r, 0, 255) / 255.0f, std::clamp(g, 0, 255) / 255.0f,
+           std::clamp(b, 0, 255) / 255.0f, t.h, t.s, t.v);
+  return t;
+}
+
+bool RecolorRgb565(uint16_t& color, const TargetHsv& omni_t, const TargetHsv& jacket_t,
+                   bool neon_only) {
+  const float r = static_cast<float>((color >> 11) & 31u) / 31.0f;
+  const float g = static_cast<float>((color >> 5) & 63u) / 63.0f;
+  const float b = static_cast<float>(color & 31u) / 31.0f;
+
+  float h = 0.0f, s = 0.0f, v = 0.0f;
+  RgbToHsv(r, g, b, h, s, v);
+
+  const bool is_neon_green = (h >= 72.0f && h <= 155.0f && s >= 0.48f && v >= 0.42f);
+  const bool is_med_green = (!neon_only && h >= 65.0f && h <= 165.0f && s >= 0.25f && v >= 0.14f);
+  if (!is_neon_green && !is_med_green) {
+    return false;
+  }
+
+  const TargetHsv& tgt = is_neon_green ? omni_t : jacket_t;
+  float nr = r, ng = g, nb = b;
+  if (tgt.s < 0.08f) {
+    const float nv = std::clamp(v * (0.20f + 0.80f * tgt.v), 0.0f, 1.0f);
+    nr = ng = nb = nv;
+  } else {
+    const float ns = std::clamp(s * (0.35f + 0.65f * tgt.s) + 0.12f * tgt.s, 0.0f, 1.0f);
+    const float nv = std::clamp(v * (0.45f + 0.55f * tgt.v), 0.0f, 1.0f);
+    HsvToRgb(tgt.h, ns, nv, nr, ng, nb);
+  }
+
+  const uint16_t r5 = static_cast<uint16_t>(std::clamp(std::lround(nr * 31.0f), 0L, 31L));
+  const uint16_t g6 = static_cast<uint16_t>(std::clamp(std::lround(ng * 63.0f), 0L, 63L));
+  const uint16_t b5 = static_cast<uint16_t>(std::clamp(std::lround(nb * 31.0f), 0L, 31L));
+  color = static_cast<uint16_t>((r5 << 11) | (g6 << 5) | b5);
+  return true;
+}
+
+std::mutex g_tex_cache_mtx;
+std::unordered_set<uint64_t> g_processed_textures;
+
+void TryRecolorBoundTexture(u32 fetch_const_addr) {
+  if (fetch_const_addr < 0x00010000u || fetch_const_addr >= 0xE0000000u) {
+    return;
+  }
+  rex::kernel::TitleRuntime* rt = REX_RUNTIME();
+  if (!rt) {
+    return;
+  }
+  const auto view = rt->GetGuestMemory().GetView();
+
+  const u32 dw0 = view.Load<u32>(fetch_const_addr + 0u);
+  const u32 dw1 = view.Load<u32>(fetch_const_addr + 4u);
+  const u32 dw2 = view.Load<u32>(fetch_const_addr + 8u);
+
+  // Only 2D textures (type == 2)
+  if ((dw0 & 0x3u) != 2u) {
+    return;
+  }
+
+  // Xbox 360 Xenos DataFormat (bits 0..5 of dw1):
+  // 0x12 = DXT1, 0x13 = DXT2/3, 0x14 = DXT4/5
+  const u32 fmt = dw1 & 0x3Fu;
+  const bool is_dxt1 = (fmt == 0x12u);
+  const bool is_dxt35 = (fmt == 0x13u || fmt == 0x14u);
+  if (!is_dxt1 && !is_dxt35) {
+    return;
+  }
+
+  const u32 width = (dw2 & 0x1FFFu) + 1u;
+  const u32 height = ((dw2 >> 13) & 0x1FFFu) + 1u;
+  if (width < 32u || width > 1024u || height < 32u || height > 1024u) {
+    return;
+  }
+
+  const u32 phys_addr = dw1 & 0x1FFFF000u;
+  if (phys_addr == 0u) {
+    return;
+  }
+
+  const uint64_t cache_key = (static_cast<uint64_t>(phys_addr) << 32) | static_cast<uint64_t>(dw2);
+  {
+    std::lock_guard<std::mutex> lk(g_tex_cache_mtx);
+    if (g_processed_textures.find(cache_key) != g_processed_textures.end()) {
+      return;
+    }
+    if (g_processed_textures.size() > 16384u) {
+      g_processed_textures.clear();
+    }
+    g_processed_textures.insert(cache_key);
+  }
+
+  const size_t block_size = is_dxt1 ? 8u : 16u;
+  const size_t color_off = is_dxt1 ? 0u : 8u;
+  const size_t blocks =
+      static_cast<size_t>((width + 3u) / 4u) * static_cast<size_t>((height + 3u) / 4u);
+  const size_t byte_size = blocks * block_size;
+
+  // Locate writable host pointer across Xbox 360 physical memory windows
+  uint8_t* tex_ptr = nullptr;
+  constexpr u32 kPhysWindows[3] = {0xA0000000u, 0xC0000000u, 0xE0000000u};
+  constexpr u32 kRW = rex::kernel::kMemoryProtectRead | rex::kernel::kMemoryProtectWrite;
+  for (u32 win : kPhysWindows) {
+    const u32 start_va = win + phys_addr;
+    const u32 end_va = start_va + static_cast<u32>(byte_size - 1u);
+    uint8_t* p0 = view.TryTranslateVirtual<uint8_t*>(start_va, kRW);
+    uint8_t* p1 = p0 ? view.TryTranslateVirtual<uint8_t*>(end_va, kRW) : nullptr;
+    if (p0 && p1 && static_cast<size_t>(p1 - p0) == byte_size - 1u) {
+      tex_ptr = p0;
+      break;
+    }
+  }
+  if (!tex_ptr) {
+    return;
+  }
+
+  const auto cfg = omniverse::gameplay::GetCustomColors();
+  const TargetHsv omni_t = MakeTarget(cfg.omnitrix_r, cfg.omnitrix_g, cfg.omnitrix_b);
+  const TargetHsv jacket_t = MakeTarget(cfg.jacket_r, cfg.jacket_g, cfg.jacket_b);
+  const bool big_endian = (((dw0 >> 2) & 0x3u) == 1u);
+
+  size_t changed = 0;
+  for (size_t off = 0; off + block_size <= byte_size; off += block_size) {
+    uint8_t* cptr = tex_ptr + off + color_off;
+    uint16_t c0 = Read16(cptr, big_endian);
+    uint16_t c1 = Read16(cptr + 2, big_endian);
+    const bool was_gt = (c0 > c1);
+
+    const bool m0 = RecolorRgb565(c0, omni_t, jacket_t, cfg.neon_only_mode);
+    const bool m1 = RecolorRgb565(c1, omni_t, jacket_t, cfg.neon_only_mode);
+    if (m0 || m1) {
+      if (is_dxt1) {
+        if (was_gt && c0 <= c1) {
+          if (c0 < 0xFFFFu) {
+            c0 = static_cast<uint16_t>(c1 + 1u);
+          } else {
+            c1 = static_cast<uint16_t>(c0 - 1u);
+          }
+        } else if (!was_gt && c0 > c1) {
+          std::swap(c0, c1);
+        }
+      }
+      Write16(cptr, c0, big_endian);
+      Write16(cptr + 2, c1, big_endian);
+      ++changed;
+    }
+  }
+
+  if (changed > 0) {
+    static std::atomic<uint32_t> log_count{0};
+    if (log_count.fetch_add(1, std::memory_order_relaxed) < 20u) {
+      REXLOG_INFO("OmniverseColor: recolored {}x{} DXT{} tex @ phys=0x{:08X} ({} blocks)",
+                  width, height, is_dxt1 ? 1 : 5, phys_addr, changed);
+    }
+  }
+}
+
+}  // namespace
+
+// Hooks D3DDevice_SetTextureFetchConstant (r3=Device, r4=Sampler, r5=GPUTEXTURE_FETCH_CONSTANT*)
+extern "C" void sub_822F1AE0(PPCContext& __restrict ctx, u8* base) {
+  if (omniverse::gameplay::IsCustomColorsEnabled()) {
+    TryRecolorBoundTexture(ctx.r5.u32);
+  }
+  __imp__sub_822F1AE0(ctx, base);
+}

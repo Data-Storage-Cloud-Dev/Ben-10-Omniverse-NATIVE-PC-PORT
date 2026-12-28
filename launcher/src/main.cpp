@@ -1825,6 +1825,169 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
       if (ImGui::BeginTabItem(launcher_i18n::Tr(state.config.language, "Personalizacao", "Customization", "Personalizacion"))) {
         ImGui::Spacing();
 
+        ImGui::BeginChild("##OmniColorCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Customizador de Cores em Tempo Real (Omnitrix, Ben, HUD & Aliens)");
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "Recolorizacao direta na memoria da GPU (DXT1/DXT5 via hook D3DDevice_SetTexture): "
+            "0 MB extras em disco e nao altera extracted/.");
+        ImGui::Spacing();
+
+        ImGui::Checkbox("Ativar Cores Personalizadas", &state.config.colors.enabled);
+        ImGui::SameLine(0.0f, 18.0f);
+        ImGui::Checkbox("Modo Foco Neon (apenas Omnitrix, HUD e destaques brilhantes)",
+                        &state.config.colors.neon_only_mode);
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Presets Rapidos:");
+        auto apply_color_preset = [&](bool en, int jr, int jg, int jb, int or_, int og, int ob,
+                                      const char* label) {
+          state.config.colors.enabled = en;
+          state.config.colors.jacket_r = jr;
+          state.config.colors.jacket_g = jg;
+          state.config.colors.jacket_b = jb;
+          state.config.colors.omnitrix_r = or_;
+          state.config.colors.omnitrix_g = og;
+          state.config.colors.omnitrix_b = ob;
+          state.SetToast(std::string("Preset de cor aplicado: ") + label, false, now_sec);
+        };
+
+        if (ImGui::Button("Original")) {
+          apply_color_preset(false, 50, 200, 80, 57, 255, 20, "Original (Verde Omniverse)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Albedo")) {
+          apply_color_preset(true, 200, 32, 32, 255, 24, 24, "Albedo (Vermelho)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Ben 23")) {
+          apply_color_preset(true, 30, 120, 230, 0, 216, 255, "Ben 23 (Azul/Ciano)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Bad Ben")) {
+          apply_color_preset(true, 34, 48, 42, 46, 210, 145, "Bad Ben (Menta Escuro)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Nega Ben")) {
+          apply_color_preset(true, 55, 55, 62, 185, 195, 210, "Nega Ben (Cinza/Prata)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Ben 10.000")) {
+          apply_color_preset(true, 235, 238, 240, 57, 255, 20, "Ben 10.000 (Branco/Verde)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Eon")) {
+          apply_color_preset(true, 120, 40, 200, 200, 60, 255, "Eon (Roxo)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Dourado")) {
+          apply_color_preset(true, 42, 42, 42, 255, 210, 40, "Dourado");
+        }
+
+        ImGui::Spacing();
+        {
+          static std::array<char, 64> preset_name_buf{"meu_preset"};
+          static std::vector<std::string> saved_presets;
+          static int selected_preset_idx = 0;
+          static bool presets_loaded = false;
+          const auto presets_dir = state.mods_dir / "color_presets";
+          if (!presets_loaded) {
+            saved_presets = omniverse::ListColorPresets(presets_dir);
+            presets_loaded = true;
+          }
+
+          ImGui::TextDisabled("Presets Compartilhaveis (mods/color_presets/*.json):");
+          ImGui::SetNextItemWidth(170.0f);
+          ImGui::InputTextWithHint("##OmniPresetName", "nome_do_preset", preset_name_buf.data(),
+                                   preset_name_buf.size());
+          ImGui::SameLine();
+          if (ImGui::Button("Salvar (.json)")) {
+            std::string pname = preset_name_buf.data();
+            std::string clean;
+            for (char ch : pname) {
+              if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-') {
+                clean.push_back(ch);
+              }
+            }
+            if (clean.empty()) clean = "meu_preset";
+            std::string err;
+            if (omniverse::SaveColorPresetJson(presets_dir / (clean + ".json"), state.config.colors,
+                                               err)) {
+              saved_presets = omniverse::ListColorPresets(presets_dir);
+              state.SetToast("Preset salvo: mods/color_presets/" + clean + ".json", false, now_sec);
+            } else {
+              state.SetToast("Erro ao salvar preset: " + err, true, now_sec);
+            }
+          }
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(170.0f);
+          const char* preview =
+              (!saved_presets.empty() && selected_preset_idx < static_cast<int>(saved_presets.size()))
+                  ? saved_presets[selected_preset_idx].c_str()
+                  : "(nenhum salvo)";
+          if (ImGui::BeginCombo("##OmniLoadPreset", preview)) {
+            saved_presets = omniverse::ListColorPresets(presets_dir);
+            for (int pi = 0; pi < static_cast<int>(saved_presets.size()); ++pi) {
+              const bool sel = (pi == selected_preset_idx);
+              if (ImGui::Selectable(saved_presets[pi].c_str(), sel)) selected_preset_idx = pi;
+              if (sel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::BeginDisabled(saved_presets.empty() ||
+                               selected_preset_idx >= static_cast<int>(saved_presets.size()));
+          if (ImGui::Button("Carregar")) {
+            std::string err;
+            if (omniverse::LoadColorPresetJson(
+                    presets_dir / (saved_presets[selected_preset_idx] + ".json"),
+                    state.config.colors, err)) {
+              state.SetToast("Preset carregado: " + saved_presets[selected_preset_idx], false,
+                             now_sec);
+            } else {
+              state.SetToast("Erro ao carregar preset: " + err, true, now_sec);
+            }
+          }
+          ImGui::EndDisabled();
+          ImGui::SameLine();
+          if (ImGui::Button("Abrir Pasta##OmniPresetsDir")) {
+            std::error_code ec;
+            std::filesystem::create_directories(presets_dir, ec);
+            OpenPathInExplorer(presets_dir);
+          }
+        }
+
+        ImGui::Spacing();
+        ImGui::BeginDisabled(!state.config.colors.enabled);
+        float omni_col[3] = {
+            state.config.colors.omnitrix_r / 255.0f,
+            state.config.colors.omnitrix_g / 255.0f,
+            state.config.colors.omnitrix_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor do Omnitrix, HUD & Energia Neon", omni_col)) {
+          state.config.colors.omnitrix_r = std::clamp(static_cast<int>(omni_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.omnitrix_g = std::clamp(static_cast<int>(omni_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.omnitrix_b = std::clamp(static_cast<int>(omni_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+        ImGui::BeginDisabled(state.config.colors.neon_only_mode);
+        float jacket_col[3] = {
+            state.config.colors.jacket_r / 255.0f,
+            state.config.colors.jacket_g / 255.0f,
+            state.config.colors.jacket_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor da Roupa / Moletom & Aliens", jacket_col)) {
+          state.config.colors.jacket_r = std::clamp(static_cast<int>(jacket_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.jacket_g = std::clamp(static_cast<int>(jacket_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.jacket_b = std::clamp(static_cast<int>(jacket_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
         ImGui::BeginChild("##OmniPerfCard", ImVec2(0, 0),
                           ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
         ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),

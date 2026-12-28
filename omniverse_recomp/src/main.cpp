@@ -15,6 +15,7 @@
 #include "app_config.h"
 #include "diagnostics.h"
 #include "discord_rpc.h"
+#include "gameplay_tweaks.h"
 #include "generated/default/omniverse_recomp_init.h"
 #include "metrics_overlay.h"
 #include "photo_mode.h"
@@ -218,13 +219,17 @@ class OmniverseRecompApp : public rex::app::TitleApp {
 
     omniverse::InstallCrashDiagnostics();
     diag_sink_guard_.emplace(REX_LOGGER().AddSink(diag_sink_));
+    omniverse::gameplay::SetCustomColors(config_.colors);
 
     omniverse::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
-    REXLOG_INFO(" QoL/Mods    : skip_intro={} | overlay={} ({}) | mnk_mode={} | active_mods={}",
-                config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
-                config_.overlay_position, config_.controls.mnk_mode ? "on" : "off",
-                config_.enabled_mods.size());
+    REXLOG_INFO(
+        " QoL/Mods    : skip_intro={} | overlay={} ({}) | custom_colors={} (neon_only={}) | "
+        "mnk_mode={} | active_mods={}",
+        config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
+        config_.overlay_position, config_.colors.enabled ? "on" : "off",
+        config_.colors.neon_only_mode ? "on" : "off", config_.controls.mnk_mode ? "on" : "off",
+        config_.enabled_mods.size());
     if (!loaded && std::filesystem::exists(config_path)) {
       REXLOG_WARN("Failed to parse config.json ({}); using defaults", cfg_err);
     }

@@ -572,6 +572,15 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_bool("discord_rpc", cfg.discord_rpc);
   read_str("language", cfg.language);
 
+  read_bool("custom_colors_enabled", cfg.colors.enabled);
+  read_int("ben_jacket_r", cfg.colors.jacket_r);
+  read_int("ben_jacket_g", cfg.colors.jacket_g);
+  read_int("ben_jacket_b", cfg.colors.jacket_b);
+  read_int("omnitrix_r", cfg.colors.omnitrix_r);
+  read_int("omnitrix_g", cfg.colors.omnitrix_g);
+  read_int("omnitrix_b", cfg.colors.omnitrix_b);
+  read_bool("neon_only_mode", cfg.colors.neon_only_mode);
+
   if (auto it = values.find("enabled_mods");
       it != values.end() && it->second.kind == JsonValue::Kind::kStringArray) {
     cfg.enabled_mods = it->second.str_array;
@@ -657,6 +666,15 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_str("overlay_position", cfg.overlay_position);
   write_bool("discord_rpc", cfg.discord_rpc);
   write_str("language", cfg.language);
+
+  write_bool("custom_colors_enabled", cfg.colors.enabled);
+  write_int("ben_jacket_r", cfg.colors.jacket_r);
+  write_int("ben_jacket_g", cfg.colors.jacket_g);
+  write_int("ben_jacket_b", cfg.colors.jacket_b);
+  write_int("omnitrix_r", cfg.colors.omnitrix_r);
+  write_int("omnitrix_g", cfg.colors.omnitrix_g);
+  write_int("omnitrix_b", cfg.colors.omnitrix_b);
+  write_bool("neon_only_mode", cfg.colors.neon_only_mode);
 
   out << "  \"enabled_mods\": [";
   for (size_t i = 0; i < cfg.enabled_mods.size(); ++i) {
@@ -961,6 +979,92 @@ bool BackupSavesToZip(const std::filesystem::path& saves_dir,
     return false;
   }
   return true;
+}
+
+bool SaveColorPresetJson(const std::filesystem::path& preset_path,
+                         const CustomColorsConfig& colors, std::string& error_out) {
+  std::error_code ec;
+  if (preset_path.has_parent_path()) {
+    std::filesystem::create_directories(preset_path.parent_path(), ec);
+  }
+  std::ofstream out(preset_path, std::ios::binary | std::ios::trunc);
+  if (!out.is_open()) {
+    error_out = "Nao foi possivel gravar " + PathToUtf8(preset_path);
+    return false;
+  }
+  out << "{\n";
+  out << "  \"enabled\": " << (colors.enabled ? "true" : "false") << ",\n";
+  out << "  \"jacket_r\": " << std::clamp(colors.jacket_r, 0, 255) << ",\n";
+  out << "  \"jacket_g\": " << std::clamp(colors.jacket_g, 0, 255) << ",\n";
+  out << "  \"jacket_b\": " << std::clamp(colors.jacket_b, 0, 255) << ",\n";
+  out << "  \"omnitrix_r\": " << std::clamp(colors.omnitrix_r, 0, 255) << ",\n";
+  out << "  \"omnitrix_g\": " << std::clamp(colors.omnitrix_g, 0, 255) << ",\n";
+  out << "  \"omnitrix_b\": " << std::clamp(colors.omnitrix_b, 0, 255) << ",\n";
+  out << "  \"neon_only_mode\": " << (colors.neon_only_mode ? "true" : "false") << "\n";
+  out << "}\n";
+  if (!out.good()) {
+    error_out = "Erro de escrita em " + PathToUtf8(preset_path);
+    return false;
+  }
+  return true;
+}
+
+bool LoadColorPresetJson(const std::filesystem::path& preset_path,
+                         CustomColorsConfig& out_colors, std::string& error_out) {
+  std::ifstream in(preset_path, std::ios::binary);
+  if (!in.is_open()) {
+    error_out = "Nao foi possivel abrir " + PathToUtf8(preset_path);
+    return false;
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  std::unordered_map<std::string, JsonValue> values;
+  if (!ParseFlatJsonObject(ss.str(), values, error_out)) {
+    error_out = "JSON invalido em " + PathToUtf8(preset_path);
+    return false;
+  }
+  auto rb = [&](const char* k, bool& dst) {
+    if (auto it = values.find(k); it != values.end() && it->second.kind == JsonValue::Kind::kBool) {
+      dst = it->second.bool_val;
+    }
+  };
+  auto ri = [&](const char* k, int& dst) {
+    if (auto it = values.find(k); it != values.end() && it->second.kind == JsonValue::Kind::kInt) {
+      dst = std::clamp(it->second.int_val, 0, 255);
+    }
+  };
+
+  CustomColorsConfig c = out_colors;
+  c.enabled = true;
+  rb("enabled", c.enabled);
+  ri("jacket_r", c.jacket_r);
+  ri("jacket_g", c.jacket_g);
+  ri("jacket_b", c.jacket_b);
+  ri("omnitrix_r", c.omnitrix_r);
+  ri("omnitrix_g", c.omnitrix_g);
+  ri("omnitrix_b", c.omnitrix_b);
+  rb("neon_only_mode", c.neon_only_mode);
+  out_colors = std::move(c);
+  return true;
+}
+
+std::vector<std::string> ListColorPresets(const std::filesystem::path& presets_dir) {
+  std::vector<std::string> names;
+  std::error_code ec;
+  if (!std::filesystem::exists(presets_dir, ec) ||
+      !std::filesystem::is_directory(presets_dir, ec)) {
+    return names;
+  }
+  for (const auto& entry : std::filesystem::directory_iterator(presets_dir, ec)) {
+    if (ec || !entry.is_regular_file(ec)) {
+      continue;
+    }
+    if (ToLowerAscii(PathToUtf8(entry.path().extension())) == ".json") {
+      names.push_back(PathToUtf8(entry.path().stem()));
+    }
+  }
+  std::sort(names.begin(), names.end());
+  return names;
 }
 
 }  // namespace omniverse
