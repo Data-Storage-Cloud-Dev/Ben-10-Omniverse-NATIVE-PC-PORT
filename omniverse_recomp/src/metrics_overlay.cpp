@@ -9,6 +9,8 @@
 #include <imgui.h>
 #include <rex/input_keys.h>
 
+#include "photo_mode.h"
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -101,12 +103,25 @@ class MetricsOverlay final : public rex::ui::DialogBase {
   uint64_t cached_ram_mb_ = 0;
 };
 
+class PhotoHotkeyListener final : public rex::ui::DialogBase {
+ public:
+  bool Draw(ImGuiIO& io) override {
+    omniverse::DrawPhotoModeOverlay(io);
+    return true;
+  }
+};
+
 std::unique_ptr<rex::ui::IDialog> CreateMetricsOverlay(rex::ui::IUISystem&) {
   return std::make_unique<MetricsOverlay>();
 }
 
+std::unique_ptr<rex::ui::IDialog> CreatePhotoListener(rex::ui::IUISystem&) {
+  return std::make_unique<PhotoHotkeyListener>();
+}
+
 constexpr rex::ui::OverlayConfig kMetricsOverlayConfig[] = {
     {"metrics", {rex::VirtualKey::kF10}, CreateMetricsOverlay},
+    {"photo_hotkeys", {}, CreatePhotoListener},
 };
 
 }  // namespace
@@ -123,6 +138,7 @@ rex::Result<void> RegisterMetricsOverlay(rex::ui::IUISystem& ui, bool initial_vi
     return res;
   }
   ui.ShowOverlay("metrics", initial_visible);
+  ui.ShowOverlay("photo_hotkeys", true);
   return rex::Ok();
 }
 

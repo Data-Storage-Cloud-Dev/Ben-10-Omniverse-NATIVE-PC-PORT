@@ -52,6 +52,7 @@ set(OMNIVERSERECOMP_HOST_SOURCES
     src/app_config.cpp
     src/diagnostics.cpp
     src/metrics_overlay.cpp
+    src/photo_mode.cpp
     src/vfs_mods.cpp
 )
 
@@ -72,7 +73,7 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -103,14 +104,14 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(
     omniverse_recomp PRIVATE omniverse_recomp_recompiled omniverse_recomp_common rex::sdk
   )
   if (WIN32)
-    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi)
+    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
   if (REXGLUE_SHADER_CACHE_SOURCE)
     target_sources(omniverse_recomp PRIVATE ${REXGLUE_SHADER_CACHE_SOURCE})
@@ -129,7 +130,7 @@ else ()
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -144,11 +145,11 @@ else ()
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(omniverse_recomp PRIVATE omniverse_recomp_common)
   if (WIN32)
-    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi)
+    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
 endif ()
