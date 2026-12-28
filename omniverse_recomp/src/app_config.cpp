@@ -473,6 +473,9 @@ void NormalizeConfig(AppConfig& cfg) {
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
+  if (cfg.fps_limit != 0 && cfg.fps_limit != 30 && cfg.fps_limit != 60 && cfg.fps_limit != 120) {
+    cfg.fps_limit = 0;
+  }
 
   cfg.controls.mnk_sensitivity_pct = std::clamp(cfg.controls.mnk_sensitivity_pct, 25, 300);
 
@@ -555,6 +558,7 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   }
   read_bool("vsync", cfg.vsync);
   read_bool("unlock_fps", cfg.unlock_fps);
+  read_int("fps_limit", cfg.fps_limit);
   read_str("log_level", cfg.log_level);
   read_int("gpu_adapter", cfg.gpu_adapter);
   read_str("gpu_driver", cfg.gpu_driver);
@@ -639,6 +643,7 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_bool("fullscreen", cfg.fullscreen);
   write_bool("vsync", cfg.vsync);
   write_bool("unlock_fps", cfg.unlock_fps);
+  write_int("fps_limit", cfg.fps_limit);
   write_str("log_level", cfg.log_level);
   write_int("gpu_adapter", cfg.gpu_adapter);
   write_str("gpu_driver", cfg.gpu_driver);

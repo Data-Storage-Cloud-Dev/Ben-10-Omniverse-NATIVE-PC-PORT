@@ -203,12 +203,12 @@ class OmniverseRecompApp : public rex::app::TitleApp {
 
     if (config_.unlock_fps) {
       ApplyTitleSetting(settings, "gpu.vsync", "false");
-      ApplyTitleSetting(settings, "gpu.frame_limit", "0.0");
+      ApplyTitleSetting(settings, "gpu.frame_limit", config_.fps_limit > 0 ? std::to_string(config_.fps_limit) + ".0" : "0.0");
       ApplyTitleSetting(settings, "gpu.vblank_rate", "0.0");
     } else {
       ApplyTitleSetting(settings, "gpu.vsync", config_.vsync ? "true" : "false");
-      ApplyTitleSetting(settings, "gpu.frame_limit", "0.0");
-      ApplyTitleSetting(settings, "gpu.vblank_rate", "60.0");
+      ApplyTitleSetting(settings, "gpu.frame_limit", config_.fps_limit > 0 ? std::to_string(config_.fps_limit) + ".0" : "0.0");
+      ApplyTitleSetting(settings, "gpu.vblank_rate", config_.fps_limit == 30 ? "30.0" : (config_.fps_limit == 120 ? "120.0" : "60.0"));
     }
 
     ApplyControlBindings(settings, config_.controls);
