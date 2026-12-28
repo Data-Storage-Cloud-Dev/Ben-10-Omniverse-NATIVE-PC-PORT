@@ -55,6 +55,7 @@ set(OMNIVERSERECOMP_HOST_SOURCES
     src/app_config.cpp
     src/diagnostics.cpp
     src/metrics_overlay.cpp
+    src/photo_mode.cpp
     src/vfs_mods.cpp
 )
 
@@ -75,7 +76,7 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -109,7 +110,7 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(
@@ -143,7 +144,7 @@ else ()
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -161,7 +162,7 @@ else ()
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.3.0"
+      OMNIVERSE_BUILD_VERSION="0.4.0"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(omniverse_recomp PRIVATE omniverse_recomp_common)
