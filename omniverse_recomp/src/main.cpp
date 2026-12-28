@@ -16,6 +16,7 @@
 #include "diagnostics.h"
 #include "generated/default/omniverse_recomp_init.h"
 #include "metrics_overlay.h"
+#include "photo_mode.h"
 #include "vfs_mods.h"
 
 namespace {
@@ -236,6 +237,7 @@ class OmniverseRecompApp : public rex::app::TitleApp {
   }
 
   rex::Result<void> OnInit() override {
+    omniverse::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     omniverse::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
     auto overlay_res = omniverse::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
