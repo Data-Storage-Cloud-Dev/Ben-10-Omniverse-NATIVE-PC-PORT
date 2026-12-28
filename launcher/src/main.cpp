@@ -32,6 +32,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "mod_devkit.h"
 #include "omnitrix_emblem.h"
 
 #ifndef OMNIVERSE_BUILD_VERSION
@@ -1576,6 +1577,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
         }
         ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        if (ImGui::Button("Exportar Indice (.et/.map)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root =
+              omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_txt = state.exe_dir / "mods_workspace" / "omniverse_assets_index.txt";
+          size_t count = 0;
+          std::string err;
+          if (omniverse_devkit::ExportAssetIndex(game_root, out_txt, count, err)) {
+            state.SetToast("Indice de " + std::to_string(count) + " assets salvo!", false, now_sec);
+            OpenPathInExplorer(out_txt.parent_path());
+          } else {
+            state.SetToast("Erro ao exportar indice: " + err, true, now_sec);
+          }
+        }
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::TextDisabled("Ativos: %zu / Encontrados: %zu  (ordem de cima tem maior prioridade)",
@@ -1672,6 +1688,66 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             state.MoveEnabledMod(static_cast<size_t>(move_idx), move_delta);
           }
         }
+        ImGui::EndChild();
+
+        ImGui::EndTabItem();
+      }
+
+      // ==================== TAB: PERSONALIZACAO & PERFORMANCE ====================
+      if (ImGui::BeginTabItem("Personalizacao")) {
+        ImGui::Spacing();
+
+        ImGui::BeginChild("##OmniPerfCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Performance, Modo Foto (F9) & Discord");
+        ImGui::Separator();
+
+        static constexpr std::pair<int, const char*> kFpsModes[] = {
+            {0, "Automatico (60 Hz)"},
+            {30, "30 FPS Estavel (Recomendado para GPUs 4GB)"},
+            {60, "60 FPS"},
+            {120, "120 FPS (Experimental)"},
+        };
+        const char* cur_fps_label = "Automatico (60 Hz)";
+        for (const auto& [v, lbl] : kFpsModes) {
+          if (state.config.fps_limit == v) {
+            cur_fps_label = lbl;
+            break;
+          }
+        }
+        ImGui::SetNextItemWidth(340.0f);
+        if (ImGui::BeginCombo("Limite de FPS", cur_fps_label)) {
+          for (const auto& [v, lbl] : kFpsModes) {
+            const bool sel = (state.config.fps_limit == v);
+            if (ImGui::Selectable(lbl, sel)) {
+              state.config.fps_limit = v;
+              if (v > 0) {
+                state.config.unlock_fps = false;
+              }
+            }
+            if (sel) {
+              ImGui::SetItemDefaultFocus();
+            }
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::Spacing();
+        ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e status no Discord)",
+                        &state.config.discord_rpc);
+        ImGui::Spacing();
+        if (ImGui::Button("Abrir Pasta Screenshots")) {
+          const auto shots_dir =
+              omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.saves_dir) /
+              "screenshots";
+          std::error_code ec;
+          std::filesystem::create_directories(shots_dir, ec);
+          OpenPathInExplorer(shots_dir);
+        }
+        ImGui::Spacing();
+        ImGui::TextDisabled(
+            "Modo Foto ao vivo: aperte F9 no jogo (Grade 3x3 com G, Ocultar Painel com H, "
+            "Capturar PNG com P ou F12).");
         ImGui::EndChild();
 
         ImGui::EndTabItem();

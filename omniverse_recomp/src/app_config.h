@@ -51,6 +51,7 @@ struct AppConfig {
   bool fullscreen = true;                  // mirrored with window_mode != "windowed"
   bool vsync = true;
   bool unlock_fps = false;
+  int fps_limit = 0;  // 0 = Auto (60Hz), 30, 60, 120
   std::string log_level = "normal";        // "normal", "verbose"
   int gpu_adapter = -1;                    // -1 = Auto (maior VRAM dedicada), >=0 = indice DXGI
   std::string gpu_driver = "d3d12";        // "d3d12", "vulkan"
