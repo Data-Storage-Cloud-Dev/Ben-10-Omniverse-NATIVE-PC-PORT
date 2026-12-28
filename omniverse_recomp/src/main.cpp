@@ -15,6 +15,7 @@
 #include "app_config.h"
 #include "diagnostics.h"
 #include "discord_rpc.h"
+#include "gameplay_tweaks.h"
 #include "generated/default/omniverse_recomp_init.h"
 #include "metrics_overlay.h"
 #include "photo_mode.h"
@@ -34,8 +35,6 @@ void ApplyTitleSetting(rex::SettingsRegistry& settings, std::string_view key,
 void ApplyControlBindings(rex::SettingsRegistry& settings, const omniverse::ControlConfig& c) {
 #ifdef _WIN32
   ApplyTitleSetting(settings, "hid.drivers", "sdl3,xinput");
-#else
-  ApplyTitleSetting(settings, "hid.drivers", "sdl3");
 #endif
   ApplyTitleSetting(settings, "hid.mnk_mode", c.mnk_mode ? "true" : "false");
   ApplyTitleSetting(settings, "hid.mnk_mouse", c.mnk_mouse ? "true" : "false");
@@ -132,12 +131,7 @@ class OmniverseRecompApp : public rex::app::TitleApp {
       ApplyTitleSetting(settings, "gpu.anisotropic_override", "2");
     }
 
-#ifdef _WIN32
-    const bool use_vulkan = (config_.gpu_driver == "vulkan");
-#else
-    const bool use_vulkan = true;
-#endif
-    if (use_vulkan) {
+    if (config_.gpu_driver == "vulkan") {
       if (config_.gpu_adapter >= 0) {
         ApplyTitleSetting(settings, "gpu.vulkan.device", std::to_string(config_.gpu_adapter));
       }
@@ -183,12 +177,6 @@ class OmniverseRecompApp : public rex::app::TitleApp {
     ApplyTitleSetting(settings, "gpu.resolution_scale_y",
                       std::to_string(config_.resolution_scale));
 
-#ifdef __ANDROID__
-    ApplyTitleSetting(settings, "ui.fullscreen", "true");
-    ApplyTitleSetting(settings, "ui.fullscreen_exclusive", "false");
-    ApplyTitleSetting(settings, "gpu.resolution_scale_x", "1");
-    ApplyTitleSetting(settings, "gpu.resolution_scale_y", "1");
-#else
     if (config_.window_mode == "windowed") {
       ApplyTitleSetting(settings, "ui.fullscreen", "false");
       ApplyTitleSetting(settings, "ui.fullscreen_exclusive", "false");
@@ -199,16 +187,17 @@ class OmniverseRecompApp : public rex::app::TitleApp {
       ApplyTitleSetting(settings, "ui.fullscreen", "true");
       ApplyTitleSetting(settings, "ui.fullscreen_exclusive", "false");
     }
-#endif
 
     if (config_.unlock_fps) {
       ApplyTitleSetting(settings, "gpu.vsync", "false");
-      ApplyTitleSetting(settings, "gpu.frame_limit", config_.fps_limit > 0 ? std::to_string(config_.fps_limit) + ".0" : "0.0");
+      ApplyTitleSetting(settings, "gpu.frame_limit", "0.0");
       ApplyTitleSetting(settings, "gpu.vblank_rate", "0.0");
     } else {
       ApplyTitleSetting(settings, "gpu.vsync", config_.vsync ? "true" : "false");
-      ApplyTitleSetting(settings, "gpu.frame_limit", config_.fps_limit > 0 ? std::to_string(config_.fps_limit) + ".0" : "0.0");
-      ApplyTitleSetting(settings, "gpu.vblank_rate", config_.fps_limit == 30 ? "30.0" : (config_.fps_limit == 120 ? "120.0" : "60.0"));
+      ApplyTitleSetting(settings, "gpu.frame_limit",
+                        config_.fps_limit > 0 ? std::to_string(config_.fps_limit) + ".0" : "0.0");
+      ApplyTitleSetting(settings, "gpu.vblank_rate",
+                        config_.fps_limit == 30 ? "30.0" : (config_.fps_limit == 120 ? "120.0" : "60.0"));
     }
 
     ApplyControlBindings(settings, config_.controls);
@@ -230,13 +219,17 @@ class OmniverseRecompApp : public rex::app::TitleApp {
 
     omniverse::InstallCrashDiagnostics();
     diag_sink_guard_.emplace(REX_LOGGER().AddSink(diag_sink_));
+    omniverse::gameplay::SetCustomColors(config_.colors);
 
     omniverse::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
-    REXLOG_INFO(" QoL/Mods    : skip_intro={} | overlay={} ({}) | mnk_mode={} | active_mods={}",
-                config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
-                config_.overlay_position, config_.controls.mnk_mode ? "on" : "off",
-                config_.enabled_mods.size());
+    REXLOG_INFO(
+        " QoL/Mods    : skip_intro={} | overlay={} ({}) | custom_colors={} (neon_only={}) | "
+        "mnk_mode={} | active_mods={}",
+        config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
+        config_.overlay_position, config_.colors.enabled ? "on" : "off",
+        config_.colors.neon_only_mode ? "on" : "off", config_.controls.mnk_mode ? "on" : "off",
+        config_.enabled_mods.size());
     if (!loaded && std::filesystem::exists(config_path)) {
       REXLOG_WARN("Failed to parse config.json ({}); using defaults", cfg_err);
     }
@@ -247,7 +240,9 @@ class OmniverseRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     omniverse::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     omniverse::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
-    if (config_.discord_rpc) { omniverse::StartDiscordRichPresence("Ben 10: Omniverse", "Jogando no PC (ReXGlue)"); }
+    if (config_.discord_rpc) {
+      omniverse::StartDiscordRichPresence("Ben 10: Omniverse", "Jogando no PC (ReXGlue Native)");
+    }
     auto overlay_res = omniverse::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
       REXLOG_WARN("Failed to register metrics overlay: {}", overlay_res.error().GetDescription());
@@ -300,8 +295,7 @@ class OmniverseRecompApp : public rex::app::TitleApp {
     if (is_fatal) {
       REXLOG_CRITICAL("Title terminated abnormally: reason={}", reason_name);
       omniverse::LogGuestContextIfBound("TitleExit");
-      omniverse::StopDiscordRichPresence();
-    diag_sink_.LogSessionSummary();
+      diag_sink_.LogSessionSummary();
       rex::log::Flush();
       rex::app::RequestShutdown(1);
     } else {
