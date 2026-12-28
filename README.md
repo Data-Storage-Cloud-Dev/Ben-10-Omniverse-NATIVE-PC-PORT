@@ -11,6 +11,20 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ---
 
+## Orientações para como obter arquivos para jogar
+
+- Guia de orientação para extrair e organizar os arquivos da pasta `extracted/`: [Data-Storage-Cloud-Dev/XBOX360-PORT-FILES](https://github.com/Data-Storage-Cloud-Dev/XBOX360-PORT-FILES)
+
+## Funcionalidades (Mods) Disponíveis
+
+- **Preset Turbo 60 FPS & Controle de FPS:** seletor de limite de FPS (`Auto / 30 / 60 / 120`) + preset **Turbo 60 FPS (Vulkan + 1x + Log Normal)** otimizado para GPUs de 4 GB.
+- **Modo Foto (`F9`):** grade 3×3 (`G`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
+- **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
+- **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg` e inspetor de blocos `FAAFFAAF` em `mods_workspace/`.
+- **Qualidade de Vida & Comunidade:** Pular Logos Iniciais (`skip_intro`), Overlay de Métricas (`F10`), Discord Rich Presence, Perfis de Save (`saves_profiles/`) + Backup `.zip`, Auto-Updater, Multi-idioma (`PT-BR` / `EN` / `ES`), Launcher nativo no Linux/Steam Deck e Controles Touch + seletor SAF no Android.
+
+---
+
 ## Principais Funcionalidades (`v0.7.0`)
 
 ### Multiplataforma & Gráficos
