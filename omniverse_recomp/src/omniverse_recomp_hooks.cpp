@@ -116,7 +116,8 @@ bool RecolorRgb565(uint16_t& color, const TargetHsv& omni_t, const TargetHsv& ja
   const float h_hi = std::min(175.0f, 115.0f + hue_tol);
   const bool is_neon_green = (h >= h_lo && h <= h_hi && s >= 0.48f && v >= 0.42f);
   const bool is_med_green = (!neon_only && h >= h_lo - 6.0f && h <= h_hi + 8.0f && s >= 0.25f && v >= 0.14f);
-  const bool is_rook_blue = (rook_enabled && h >= 188.0f && h <= 238.0f && s >= 0.35f && v >= 0.22f);
+  const bool is_rook_blue =
+      (rook_enabled && h >= 182.0f && h <= 252.0f && s >= 0.24f && v >= 0.16f);
 
   if (!is_neon_green && !is_med_green && !is_rook_blue) {
     return false;
@@ -143,6 +144,75 @@ bool RecolorRgb565(uint16_t& color, const TargetHsv& omni_t, const TargetHsv& ja
 std::mutex g_tex_cache_mtx;
 std::unordered_set<uint64_t> g_processed_textures;
 
+void RecolorPhysRange(const rex::kernel::MemoryView& view, u32 phys_addr, size_t byte_size,
+                      bool is_dxt1, bool big_endian, const TargetHsv& omni_t,
+                      const TargetHsv& jacket_t, const TargetHsv& rook_t, bool neon_only,
+                      float hue_tol, bool rook_enabled, size_t& out_changed,
+                      const char* label, u32 width, u32 height) {
+  if (phys_addr == 0u || byte_size == 0u) {
+    return;
+  }
+  const size_t block_size = is_dxt1 ? 8u : 16u;
+  const size_t color_off = is_dxt1 ? 0u : 8u;
+  if (byte_size < block_size) {
+    return;
+  }
+
+  // Locate writable host pointer across Xbox 360 physical memory windows.
+  // Note: per rexglue memory.cpp, 0xA0000000 & 0xC0000000 map phys 0x0,
+  // while 0xE0000000 maps phys 0x1000 (+0x1000 offset).
+  uint8_t* tex_ptr = nullptr;
+  constexpr u32 kRW = rex::kernel::kMemoryProtectRead | rex::kernel::kMemoryProtectWrite;
+  auto try_window = [&](u32 start_va) -> uint8_t* {
+    const u32 end_va = start_va + static_cast<u32>(byte_size - 1u);
+    uint8_t* p0 = view.TryTranslateVirtual<uint8_t*>(start_va, kRW);
+    uint8_t* p1 = p0 ? view.TryTranslateVirtual<uint8_t*>(end_va, kRW) : nullptr;
+    if (p0 && p1 && static_cast<size_t>(p1 - p0) == byte_size - 1u) {
+      return p0;
+    }
+    return nullptr;
+  };
+  tex_ptr = try_window(0xA0000000u + phys_addr);
+  if (!tex_ptr) tex_ptr = try_window(0xC0000000u + phys_addr);
+  if (!tex_ptr && phys_addr >= 0x1000u) {
+    tex_ptr = try_window(0xE0000000u + (phys_addr - 0x1000u));
+  }
+  if (!tex_ptr) {
+    static std::atomic<uint32_t> miss_logs{0};
+    if (miss_logs.fetch_add(1, std::memory_order_relaxed) < 8u) {
+      REXLOG_INFO("OmniverseColor[diag]: {} DXT{} {}x{} phys=0x{:08X} not mapped (sz={})",
+                  label, is_dxt1 ? 1 : 5, width, height, phys_addr, byte_size);
+    }
+    return;
+  }
+
+  for (size_t off = 0; off + block_size <= byte_size; off += block_size) {
+    uint8_t* cptr = tex_ptr + off + color_off;
+    uint16_t c0 = Read16(cptr, big_endian);
+    uint16_t c1 = Read16(cptr + 2, big_endian);
+    const bool was_gt = (c0 > c1);
+
+    const bool m0 = RecolorRgb565(c0, omni_t, jacket_t, rook_t, neon_only, hue_tol, rook_enabled);
+    const bool m1 = RecolorRgb565(c1, omni_t, jacket_t, rook_t, neon_only, hue_tol, rook_enabled);
+    if (m0 || m1) {
+      if (is_dxt1) {
+        if (was_gt && c0 <= c1) {
+          if (c0 < 0xFFFFu) {
+            c0 = static_cast<uint16_t>(c1 + 1u);
+          } else {
+            c1 = static_cast<uint16_t>(c0 - 1u);
+          }
+        } else if (!was_gt && c0 > c1) {
+          std::swap(c0, c1);
+        }
+      }
+      Write16(cptr, c0, big_endian);
+      Write16(cptr + 2, c1, big_endian);
+      ++out_changed;
+    }
+  }
+}
+
 void TryRecolorBoundTexture(u32 fetch_const_addr) {
   if (fetch_const_addr < 0x00010000u) {
     return;
@@ -160,6 +230,8 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   const u32 dw0 = view.Load<u32>(fetch_const_addr + 0u);
   const u32 dw1 = view.Load<u32>(fetch_const_addr + 4u);
   const u32 dw2 = view.Load<u32>(fetch_const_addr + 8u);
+  const u32 dw4 = view.Load<u32>(fetch_const_addr + 16u);
+  const u32 dw5 = view.Load<u32>(fetch_const_addr + 20u);
 
   // Only 2D textures (type == 2)
   if ((dw0 & 0x3u) != 2u) {
@@ -199,32 +271,20 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
     g_processed_textures.insert(cache_key);
   }
 
+  const bool tiled = ((dw0 >> 31) & 0x1u) != 0u;
+  const u32 pitch_px = ((dw0 >> 22) & 0x1FFu) << 5;
   const size_t block_size = is_dxt1 ? 8u : 16u;
-  const size_t color_off = is_dxt1 ? 0u : 8u;
-  const size_t blocks =
-      static_cast<size_t>((width + 3u) / 4u) * static_cast<size_t>((height + 3u) / 4u);
-  const size_t byte_size = blocks * block_size;
 
-  // Locate writable host pointer across Xbox 360 physical memory windows
-  uint8_t* tex_ptr = nullptr;
-  constexpr u32 kPhysWindows[3] = {0xA0000000u, 0xC0000000u, 0xE0000000u};
-  constexpr u32 kRW = rex::kernel::kMemoryProtectRead | rex::kernel::kMemoryProtectWrite;
-  for (u32 win : kPhysWindows) {
-    const u32 start_va = win + phys_addr;
-    const u32 end_va = start_va + static_cast<u32>(byte_size - 1u);
-    uint8_t* p0 = view.TryTranslateVirtual<uint8_t*>(start_va, kRW);
-    uint8_t* p1 = p0 ? view.TryTranslateVirtual<uint8_t*>(end_va, kRW) : nullptr;
-    if (p0 && p1 && static_cast<size_t>(p1 - p0) == byte_size - 1u) {
-      tex_ptr = p0;
-      break;
-    }
+  u32 w_blk = (std::max(width, pitch_px) + 3u) / 4u;
+  u32 h_blk = (height + 3u) / 4u;
+  if (tiled) {
+    // Xenos macro-tiles DXT blocks in 32x32 block tiles (128x128 px).
+    // Each DXT block's color endpoints stay contiguous inside the 8/16B block.
+    w_blk = (w_blk + 31u) & ~31u;
+    h_blk = (h_blk + 31u) & ~31u;
   }
-  if (!tex_ptr) {
-    static std::atomic<uint32_t> miss_logs{0};
-    if (miss_logs.fetch_add(1, std::memory_order_relaxed) < 8u) {
-      REXLOG_INFO("OmniverseColor[diag]: DXT{} {}x{} phys=0x{:08X} not mapped in 0xA/C/E windows (sz={})",
-                  is_dxt1 ? 1 : 5, width, height, phys_addr, byte_size);
-    }
+  const size_t byte_size = static_cast<size_t>(w_blk) * static_cast<size_t>(h_blk) * block_size;
+  if (byte_size > 16u * 1024u * 1024u) {
     return;
   }
 
@@ -238,42 +298,49 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   const bool big_endian = (endian_mode == 1u || endian_mode == 2u);
 
   size_t changed = 0;
-  for (size_t off = 0; off + block_size <= byte_size; off += block_size) {
-    uint8_t* cptr = tex_ptr + off + color_off;
-    uint16_t c0 = Read16(cptr, big_endian);
-    uint16_t c1 = Read16(cptr + 2, big_endian);
-    const bool was_gt = (c0 > c1);
+  RecolorPhysRange(view, phys_addr, byte_size, is_dxt1, big_endian, omni_t, jacket_t, rook_t,
+                   cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled, changed, "mip0", width,
+                   height);
 
-    const bool m0 = RecolorRgb565(c0, omni_t, jacket_t, rook_t, cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled);
-    const bool m1 = RecolorRgb565(c1, omni_t, jacket_t, rook_t, cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled);
-    if (m0 || m1) {
-      if (is_dxt1) {
-        if (was_gt && c0 <= c1) {
-          if (c0 < 0xFFFFu) {
-            c0 = static_cast<uint16_t>(c1 + 1u);
-          } else {
-            c1 = static_cast<uint16_t>(c0 - 1u);
-          }
-        } else if (!was_gt && c0 > c1) {
-          std::swap(c0, c1);
-        }
+  // Also recolor mipmap chain (dw4 mip_max_level bits 6..9, dw5 mip_address bits 12..31)
+  const u32 mip_max_level = (dw4 >> 6) & 0xFu;
+  const u32 mip_phys = (dw5 & 0xFFFFF000u) & 0x1FFFFFFFu;
+  if (mip_max_level > 0u && mip_phys != 0u && mip_phys != phys_addr) {
+    size_t mip_bytes = 0;
+    u32 mw = width;
+    u32 mh = height;
+    for (u32 lv = 1; lv <= std::min<u32>(mip_max_level, 10u); ++lv) {
+      mw = std::max(1u, mw >> 1);
+      mh = std::max(1u, mh >> 1);
+      u32 mwb = (mw + 3u) / 4u;
+      u32 mhb = (mh + 3u) / 4u;
+      if (tiled) {
+        mwb = (mwb + 31u) & ~31u;
+        mhb = (mhb + 31u) & ~31u;
       }
-      Write16(cptr, c0, big_endian);
-      Write16(cptr + 2, c1, big_endian);
-      ++changed;
+      mip_bytes += static_cast<size_t>(mwb) * static_cast<size_t>(mhb) * block_size;
+      if (mip_bytes >= 8u * 1024u * 1024u) break;
+    }
+    if (mip_bytes > 0u && mip_bytes <= 8u * 1024u * 1024u) {
+      RecolorPhysRange(view, mip_phys, mip_bytes, is_dxt1, big_endian, omni_t, jacket_t, rook_t,
+                       cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled, changed, "mips", width,
+                       height);
     }
   }
 
   if (changed > 0) {
     static std::atomic<uint32_t> log_count{0};
     if (log_count.fetch_add(1, std::memory_order_relaxed) < 20u) {
-      REXLOG_INFO("OmniverseColor: recolored {}x{} DXT{} tex @ phys=0x{:08X} ({} blocks)",
-                  width, height, is_dxt1 ? 1 : 5, phys_addr, changed);
+      REXLOG_INFO("OmniverseColor: recolored {}x{} DXT{} {} tex @ phys=0x{:08X} ({} blocks)",
+                  width, height, is_dxt1 ? 1 : 5, tiled ? "tiled" : "linear", phys_addr, changed);
     }
   }
 }
 
 // Scan Xbox 360 PM4 command buffer ring for texture fetch packets (verified against rex/gpu/xenos):
+//  0) PM4 Type-0 reg write (Omniverse inlined SetTexture!): (w0 >> 30) == 0,
+//     reg = w0 & 0x7FFF in [0x4800, 0x48C0), count = ((w0 >> 16) & 0x3FFF) + 1,
+//     fetch-constant dwords start immediately at addr + 4 (NO w1 dword!).
 //  1) PM4_SET_CONSTANT  (opcode 0x2D): w1 = (1 << 16) | base_reg (base_reg < 192 -> 0x4800+base_reg)
 //  2) PM4_SET_CONSTANT2 (opcode 0x55 / 0x56): w1 = 0x4800..0x48BF (texture fetch registers)
 void ScanRingBufferForTextures(u32 device_addr) {
@@ -293,11 +360,19 @@ void ScanRingBufferForTextures(u32 device_addr) {
     return;
   }
 
-  // Scan up to 64 KB backwards from ring_cur for PM4 Type-3 SET_CONSTANT / SET_CONSTANT2 packets
-  constexpr u32 kScanBytes = 65536u;
-  const u32 start = (ring_cur > kScanBytes) ? (ring_cur - kScanBytes) : 0x00010000u;
-  const u32 end = (ring_cur >= 32u) ? (ring_cur - 32u) : start;
+  // Use device_addr + 15308 (ring_start, verified in VdInitializeRingBuffer) bounded to 256 KB
+  constexpr u32 kMaxScanBytes = 262144u;
+  u32 ring_start = 0u;
+  if (view.TryTranslateVirtual<const u8*>(device_addr + 15308u, rex::kernel::kMemoryProtectRead)) {
+    ring_start = view.Load<u32>(device_addr + 15308u);
+  }
+  u32 start = (ring_cur > kMaxScanBytes) ? (ring_cur - kMaxScanBytes) : 0x00010000u;
+  if (ring_start >= 0x00010000u && ring_start < ring_cur && (ring_cur - ring_start) <= kMaxScanBytes) {
+    start = ring_start;
+  }
+  const u32 end = (ring_cur >= 28u) ? (ring_cur - 28u) : start;
 
+  uint32_t pkts_t0 = 0;
   uint32_t pkts_2d = 0;
   uint32_t pkts_55 = 0;
 
@@ -308,8 +383,25 @@ void ScanRingBufferForTextures(u32 device_addr) {
       continue;
     }
     const u32 w0 = view.Load<u32>(addr);
+    const u32 pkt_type = (w0 >> 30) & 0x3u;
+
+    if (pkt_type == 0u) {  // PM4 Type 0 direct register write (inlined D3D9 SetTexture)
+      const u32 reg = w0 & 0x7FFFu;
+      const u32 count = ((w0 >> 16) & 0x3FFFu) + 1u;
+      if (reg >= 0x4800u && reg < 0x48C0u && ((reg - 0x4800u) % 6u) == 0u &&
+          count >= 6u && count <= 192u && (count % 6u) == 0u &&
+          addr + 4u + count * 4u <= ring_cur) {
+        ++pkts_t0;
+        for (u32 k = 0; k + 6u <= count; k += 6u) {
+          TryRecolorBoundTexture(addr + 4u + k * 4u);
+        }
+        addr += (count * 4u);
+      }
+      continue;
+    }
+
     // PM4 Type 3 packet: bits 30..31 == 3, opcode = (w0 >> 8) & 0x7F, count = ((w0 >> 16) & 0x3FFF) + 1
-    if ((w0 >> 30) != 3u) {
+    if (pkt_type != 3u) {
       continue;
     }
     const u32 opcode = (w0 >> 8) & 0x7Fu;
@@ -326,7 +418,6 @@ void ScanRingBufferForTextures(u32 device_addr) {
       const u32 w1 = view.Load<u32>(addr + 4u);
       const u32 type = (w1 >> 16) & 0xFFu;
       const u32 base_reg = w1 & 0xFFFFu;
-      // type == 1 => Fetch constants (WriteFetchRangeFromRing: base + 0x4800), 6 dwords per texture
       if (type == 1u && base_reg < 192u && (base_reg % 6u) == 0u && data_dwords >= 6u) {
         ++pkts_2d;
         for (u32 k = 0; k + 6u <= data_dwords; k += 6u) {
@@ -348,11 +439,13 @@ void ScanRingBufferForTextures(u32 device_addr) {
   }
 
   static std::atomic<uint32_t> diag_logs{0};
-  if ((pkts_2d > 0 || pkts_55 > 0) || diag_logs.load(std::memory_order_relaxed) < 3u) {
+  if ((pkts_t0 > 0 || pkts_2d > 0 || pkts_55 > 0) || diag_logs.load(std::memory_order_relaxed) < 3u) {
     const uint32_t n = diag_logs.fetch_add(1, std::memory_order_relaxed);
-    if (n < 8u) {
-      REXLOG_INFO("OmniverseColor[diag]: flush#{} ring_cur=0x{:08X} pkts_2d={} pkts_55={}",
-                  n, ring_cur, pkts_2d, pkts_55);
+    if (n < 12u) {
+      REXLOG_INFO(
+          "OmniverseColor[diag]: flush#{} ring_start=0x{:08X} ring_cur=0x{:08X} "
+          "pkts_t0={} pkts_2d={} pkts_55={}",
+          n, ring_start, ring_cur, pkts_t0, pkts_2d, pkts_55);
     }
   }
 }
