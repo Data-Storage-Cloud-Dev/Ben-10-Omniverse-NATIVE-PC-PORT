@@ -144,7 +144,7 @@ std::mutex g_tex_cache_mtx;
 std::unordered_set<uint64_t> g_processed_textures;
 
 void TryRecolorBoundTexture(u32 fetch_const_addr) {
-  if (fetch_const_addr < 0x00010000u || fetch_const_addr >= 0xE0000000u) {
+  if (fetch_const_addr < 0x00010000u) {
     return;
   }
   rex::kernel::TitleRuntime* rt = REX_RUNTIME();
@@ -152,6 +152,10 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
     return;
   }
   const auto view = rt->GetGuestMemory().GetView();
+  if (!view.TryTranslateVirtual<const u8*>(fetch_const_addr, rex::kernel::kMemoryProtectRead) ||
+      !view.TryTranslateVirtual<const u8*>(fetch_const_addr + 20u, rex::kernel::kMemoryProtectRead)) {
+    return;
+  }
 
   const u32 dw0 = view.Load<u32>(fetch_const_addr + 0u);
   const u32 dw1 = view.Load<u32>(fetch_const_addr + 4u);
@@ -162,22 +166,23 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
     return;
   }
 
-  // Xbox 360 Xenos DataFormat (bits 0..5 of dw1):
-  // 0x12 = DXT1, 0x13 = DXT2/3, 0x14 = DXT4/5
+  // Xbox 360 Xenos TextureFormat (bits 0..5 of dw1, from rex/xenos/format.h):
+  // 18=DXT1, 19=DXT2_3, 20=DXT4_5, 51=DXT1_AS_16, 52=DXT2_3_AS_16, 53=DXT4_5_AS_16
   const u32 fmt = dw1 & 0x3Fu;
-  const bool is_dxt1 = (fmt == 0x12u);
-  const bool is_dxt35 = (fmt == 0x13u || fmt == 0x14u);
+  const bool is_dxt1 = (fmt == 18u || fmt == 51u);
+  const bool is_dxt35 = (fmt == 19u || fmt == 20u || fmt == 52u || fmt == 53u);
   if (!is_dxt1 && !is_dxt35) {
     return;
   }
 
   const u32 width = (dw2 & 0x1FFFu) + 1u;
   const u32 height = ((dw2 >> 13) & 0x1FFFu) + 1u;
-  if (width < 32u || width > 1024u || height < 32u || height > 1024u) {
+  if (width < 16u || width > 2048u || height < 16u || height > 2048u) {
     return;
   }
 
-  const u32 phys_addr = dw1 & 0x1FFFF000u;
+  // base_address is bits 12..31 of dw1 (shifted right by 12); mask to 512MB physical RAM
+  const u32 phys_addr = (dw1 & 0xFFFFF000u) & 0x1FFFFFFFu;
   if (phys_addr == 0u) {
     return;
   }
@@ -215,6 +220,11 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
     }
   }
   if (!tex_ptr) {
+    static std::atomic<uint32_t> miss_logs{0};
+    if (miss_logs.fetch_add(1, std::memory_order_relaxed) < 8u) {
+      REXLOG_INFO("OmniverseColor[diag]: DXT{} {}x{} phys=0x{:08X} not mapped in 0xA/C/E windows (sz={})",
+                  is_dxt1 ? 1 : 5, width, height, phys_addr, byte_size);
+    }
     return;
   }
 
@@ -223,7 +233,9 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   const TargetHsv jacket_t = MakeTarget(cfg.jacket_r, cfg.jacket_g, cfg.jacket_b);
   const TargetHsv rook_t = MakeTarget(cfg.rook_r, cfg.rook_g, cfg.rook_b);
   const float hue_tol = static_cast<float>(std::clamp(cfg.hue_tolerance, 15, 65));
-  const bool big_endian = (((dw0 >> 2) & 0x3u) == 1u);
+  // Exact Xenos TextureFetch endianness is bits 6..7 of dw1 (Endian::k8in16 = 1, k8in32 = 2)
+  const u32 endian_mode = (dw1 >> 6) & 0x3u;
+  const bool big_endian = (endian_mode == 1u || endian_mode == 2u);
 
   size_t changed = 0;
   for (size_t off = 0; off + block_size <= byte_size; off += block_size) {
@@ -261,12 +273,11 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   }
 }
 
-// Scan Xbox 360 PM4 command buffer ring for SET_CONSTANT texture fetch packets:
-//   dw[0]: (w & 0xFFFF7F00) == 0xC0065600 (PM4_TYPE3_SET_CONSTANT, count=6)
-//   dw[1]: 0x4800..0x4900 ((3072 + sampler) * 6)
-//   dw[2..7]: GPUTEXTURE_FETCH_CONSTANT (24 bytes)
+// Scan Xbox 360 PM4 command buffer ring for texture fetch packets (verified against rex/gpu/xenos):
+//  1) PM4_SET_CONSTANT  (opcode 0x2D): w1 = (1 << 16) | base_reg (base_reg < 192 -> 0x4800+base_reg)
+//  2) PM4_SET_CONSTANT2 (opcode 0x55 / 0x56): w1 = 0x4800..0x48BF (texture fetch registers)
 void ScanRingBufferForTextures(u32 device_addr) {
-  if (device_addr < 0x00010000u || device_addr >= 0xE0000000u) {
+  if (device_addr < 0x00010000u) {
     return;
   }
   rex::kernel::TitleRuntime* rt = REX_RUNTIME();
@@ -274,30 +285,74 @@ void ScanRingBufferForTextures(u32 device_addr) {
     return;
   }
   const auto view = rt->GetGuestMemory().GetView();
+  if (!view.TryTranslateVirtual<const u8*>(device_addr + 48u, rex::kernel::kMemoryProtectRead)) {
+    return;
+  }
   const u32 ring_cur = view.Load<u32>(device_addr + 48u);
-  if (ring_cur < 0x00020000u || ring_cur >= 0xE0000000u) {
+  if (ring_cur < 0x00020000u) {
     return;
   }
 
-  // Scan the most recent 32 KB of written PM4 commands (aligned to 4 bytes)
-  constexpr u32 kScanBytes = 32768u;
+  // Scan up to 64 KB backwards from ring_cur for PM4 Type-3 SET_CONSTANT / SET_CONSTANT2 packets
+  constexpr u32 kScanBytes = 65536u;
   const u32 start = (ring_cur > kScanBytes) ? (ring_cur - kScanBytes) : 0x00010000u;
   const u32 end = (ring_cur >= 32u) ? (ring_cur - 32u) : start;
 
+  uint32_t pkts_2d = 0;
+  uint32_t pkts_55 = 0;
+
   for (u32 addr = start; addr <= end; addr += 4u) {
-    const u32* p0 = view.TryTranslateVirtual<u32*>(addr, rex::kernel::kMemoryProtectRead);
-    if (!p0) {
+    if (!view.TryTranslateVirtual<const u32*>(addr, rex::kernel::kMemoryProtectRead)) {
       addr = (addr + 4096u) & ~4095u;
       if (addr > end) break;
       continue;
     }
     const u32 w0 = view.Load<u32>(addr);
-    if ((w0 & 0xFFFF7F00u) == 0xC0065600u) {
+    // PM4 Type 3 packet: bits 30..31 == 3, opcode = (w0 >> 8) & 0x7F, count = ((w0 >> 16) & 0x3FFF) + 1
+    if ((w0 >> 30) != 3u) {
+      continue;
+    }
+    const u32 opcode = (w0 >> 8) & 0x7Fu;
+    const u32 count = ((w0 >> 16) & 0x3FFFu) + 1u;
+    if (count < 7u || count > 256u) {
+      continue;
+    }
+    const u32 data_dwords = count - 1u;
+    if (addr + 8u + data_dwords * 4u > ring_cur) {
+      continue;
+    }
+
+    if (opcode == 0x2Du) {  // PM4_SET_CONSTANT
       const u32 w1 = view.Load<u32>(addr + 4u);
-      if (w1 >= 0x4800u && w1 <= 0x4920u) {
-        TryRecolorBoundTexture(addr + 8u);
-        addr += 28u;
+      const u32 type = (w1 >> 16) & 0xFFu;
+      const u32 base_reg = w1 & 0xFFFFu;
+      // type == 1 => Fetch constants (WriteFetchRangeFromRing: base + 0x4800), 6 dwords per texture
+      if (type == 1u && base_reg < 192u && (base_reg % 6u) == 0u && data_dwords >= 6u) {
+        ++pkts_2d;
+        for (u32 k = 0; k + 6u <= data_dwords; k += 6u) {
+          TryRecolorBoundTexture(addr + 8u + k * 4u);
+        }
+        addr += (count * 4u);
       }
+    } else if (opcode == 0x55u || opcode == 0x56u) {  // PM4_SET_CONSTANT2
+      const u32 w1 = view.Load<u32>(addr + 4u);
+      const u32 reg = w1 & 0xFFFFu;
+      if (reg >= 0x4800u && reg < 0x48C0u && ((reg - 0x4800u) % 6u) == 0u && data_dwords >= 6u) {
+        ++pkts_55;
+        for (u32 k = 0; k + 6u <= data_dwords; k += 6u) {
+          TryRecolorBoundTexture(addr + 8u + k * 4u);
+        }
+        addr += (count * 4u);
+      }
+    }
+  }
+
+  static std::atomic<uint32_t> diag_logs{0};
+  if ((pkts_2d > 0 || pkts_55 > 0) || diag_logs.load(std::memory_order_relaxed) < 3u) {
+    const uint32_t n = diag_logs.fetch_add(1, std::memory_order_relaxed);
+    if (n < 8u) {
+      REXLOG_INFO("OmniverseColor[diag]: flush#{} ring_cur=0x{:08X} pkts_2d={} pkts_55={}",
+                  n, ring_cur, pkts_2d, pkts_55);
     }
   }
 }
@@ -318,4 +373,12 @@ extern "C" void sub_822E8858(PPCContext& __restrict ctx, u8* base) {
     ScanRingBufferForTextures(ctx.r3.u32);
   }
   __imp__sub_822E8858(ctx, base);
+}
+
+// Hooks D3DDevice::Present (caller of VdSwap every frame): guarantees ring scan on every present!
+extern "C" void sub_822E3160(PPCContext& __restrict ctx, u8* base) {
+  if (omniverse::gameplay::IsCustomColorsEnabled()) {
+    ScanRingBufferForTextures(ctx.r3.u32);
+  }
+  __imp__sub_822E3160(ctx, base);
 }
