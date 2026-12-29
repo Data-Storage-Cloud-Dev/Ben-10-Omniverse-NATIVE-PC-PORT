@@ -50,6 +50,11 @@ struct CustomColorsConfig {
   int omnitrix_g = 255;
   int omnitrix_b = 20;
   bool neon_only_mode = false;  // true = only bright neon Omnitrix/HUD greens; false = full Ben/Aliens/HUD greens
+  int hue_tolerance = 40;       // 15..65 degrees around green hue (120 deg)
+  bool rook_tint_enabled = false;
+  int rook_r = 40;
+  int rook_g = 180;
+  int rook_b = 255;
 };
 
 struct AppConfig {
@@ -74,6 +79,17 @@ struct AppConfig {
   std::string overlay_position = "top_left";  // "top_left", "top_right"
   bool discord_rpc = true;
   std::string language = "pt";  // "pt", "en", "es"
+
+  // Gameplay, Camera & Speedrun Mods
+  bool show_hud = true;
+  int fov_offset = 0;
+  bool infinite_energy = false;
+  bool god_mode = false;
+  bool hardcore_mode = false;
+  float game_speed = 1.0f;       // 0.5..2.0x
+  int photo_filter = 0;          // 0=Original, 1=Noir, 2=Sepia, 3=HighContrast, 4=OmnitrixNight
+  bool speedrun_timer = false;
+  bool achievements_toast = true;
 
   // Non-destructive Runtime GPU Texture Color Customizer (Ben, Omnitrix, HUD & Aliens)
   CustomColorsConfig colors;

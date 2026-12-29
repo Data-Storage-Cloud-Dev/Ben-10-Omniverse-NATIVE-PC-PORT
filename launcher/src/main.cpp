@@ -1750,6 +1750,79 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             state.SetToast("Erro LZF (.loc): " + err, true, now_sec);
           }
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Reempacotar LZF -> Mod")) {
+          const auto ws_dir = state.exe_dir / "mods_workspace" / "extracted_lzf";
+          size_t count = 0;
+          std::string err;
+          if (omniverse_devkit::RepackLzfWorkspaceToMod(ws_dir, state.mods_dir, count, err)) {
+            state.RefreshMods();
+            state.SetToast("Reempacotados " + std::to_string(count) + " arquivo(s) LZF em mods/ov_lzf_repack/!", false, now_sec);
+          } else {
+            state.SetToast("Erro Repack LZF: " + err, true, now_sec);
+          }
+        }
+
+        ImGui::Spacing();
+        ImGui::BeginChild("##OmniverseQuickModsCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Gerador Rapido de Mods Omniverse (LZF / Skins / Traducao PT-BR)");
+        ImGui::Separator();
+        if (ImGui::Button("Gerar Mod: Skins Young <-> Teen")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          std::string err;
+          if (omniverse_devkit::GenerateYoungTeenSkinSwapMod(game_root, state.mods_dir, err)) {
+            state.RefreshMods();
+            state.SetToast("Mod ov_skin_swap_young_teen criado! Ative na lista abaixo.", false, now_sec);
+          } else {
+            state.SetToast(err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Gerar Mod: Debug Arctiguana")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          std::string err;
+          if (omniverse_devkit::GenerateOmniverseCharSwapMod(
+                  game_root, state.mods_dir, "ov_debug_arctiguana",
+                  "[Debug] $TEST_CHAR_Arctiguana", "A761B1AEC7263828.et", "1B3A70C3C731EC84.et", err)) {
+            state.RefreshMods();
+            state.SetToast("Mod ov_debug_arctiguana criado!", false, now_sec);
+          } else {
+            state.SetToast(err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Gerar Mod: Malware Jogavel (Exp.)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          std::string err;
+          if (omniverse_devkit::GenerateOmniverseCharSwapMod(
+                  game_root, state.mods_dir, "ov_boss_malware",
+                  "[Boss Swap] Malware (Slot Four Arms)", "395E6A51AC8B7E4D.et", "BD87362B73748C95.et", err)) {
+            state.RefreshMods();
+            state.SetToast("Mod ov_boss_malware criado!", false, now_sec);
+          } else {
+            state.SetToast(err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Exportar CSV Traducao (.loc)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_csv = state.exe_dir / "mods_workspace" / "omniverse_loc_ptbr.csv";
+          size_t strs = 0;
+          std::string err;
+          if (omniverse_devkit::ExportLocStringsCsv(game_root, out_csv, strs, err)) {
+            state.SetToast("Exportadas " + std::to_string(strs) + " strings para CSV PT-BR!", false, now_sec);
+            OpenPathInExplorer(out_csv.parent_path());
+          } else {
+            state.SetToast(err, true, now_sec);
+          }
+        }
+        ImGui::EndChild();
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::TextDisabled("Ativos: %zu / Encontrados: %zu  (ordem de cima tem maior prioridade)",
@@ -2013,6 +2086,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           state.config.colors.jacket_b = std::clamp(static_cast<int>(jacket_col[2] * 255.0f + 0.5f), 0, 255);
         }
         ImGui::EndDisabled();
+        ImGui::SetNextItemWidth(260.0f);
+        ImGui::SliderInt("Sensibilidade Matiz Verde (graus)", &state.config.colors.hue_tolerance, 15, 65, "%d deg");
+        ImGui::Checkbox("Customizar Cor da Armadura do Rook (Azul/Ciano)", &state.config.colors.rook_tint_enabled);
+        ImGui::BeginDisabled(!state.config.colors.rook_tint_enabled);
+        float rook_col[3] = {
+            state.config.colors.rook_r / 255.0f,
+            state.config.colors.rook_g / 255.0f,
+            state.config.colors.rook_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor do Rook", rook_col)) {
+          state.config.colors.rook_r = std::clamp(static_cast<int>(rook_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.rook_g = std::clamp(static_cast<int>(rook_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.rook_b = std::clamp(static_cast<int>(rook_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::EndChild();
 
@@ -2056,6 +2144,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::Spacing();
         ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e status no Discord)",
                         &state.config.discord_rpc);
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Filtros Visuais, Speedrun (F6) & Menu In-Game (F7)");
+        static constexpr const char* kPhotoFilters[] = {
+            "Original", "Noir (Cinematografico)", "Retro Sepia", "Alto Contraste", "Omnitrix Night"};
+        ImGui::SetNextItemWidth(240.0f);
+        ImGui::Combo("Filtro Visual (F7)", &state.config.photo_filter, kPhotoFilters, 5);
+        ImGui::Checkbox("Exibir Cronometro Speedrun RTA (F6)", &state.config.speedrun_timer);
+        ImGui::SameLine();
+        ImGui::Checkbox("Pop-ups de Conquistas (Omnitrix Toast)", &state.config.achievements_toast);
+        ImGui::TextDisabled("Dica: aperte F7 dentro do jogo para abrir o Menu Rapido de Mods!");
         ImGui::Spacing();
         if (ImGui::Button("Abrir Pasta Screenshots")) {
           const auto shots_dir =

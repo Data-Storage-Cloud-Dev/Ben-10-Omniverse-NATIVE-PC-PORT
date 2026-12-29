@@ -18,6 +18,7 @@
 #include "gameplay_tweaks.h"
 #include "generated/default/omniverse_recomp_init.h"
 #include "metrics_overlay.h"
+#include "ingame_mods_ui.h"
 #include "photo_mode.h"
 #include "vfs_mods.h"
 
@@ -240,6 +241,8 @@ class OmniverseRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     omniverse::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     omniverse::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
+    ben10_ingame::ConfigureInitial(config_.photo_filter, config_.speedrun_timer,
+                                   config_.achievements_toast);
     if (config_.discord_rpc) {
       omniverse::StartDiscordRichPresence("Ben 10: Omniverse", "Jogando no PC (ReXGlue Native)");
     }

@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <rex/input_keys.h>
 
+#include "ingame_mods_ui.h"
 #include "photo_mode.h"
 
 #ifdef _WIN32
@@ -107,6 +108,7 @@ class PhotoHotkeyListener final : public rex::ui::DialogBase {
  public:
   bool Draw(ImGuiIO& io) override {
     omniverse::DrawPhotoModeOverlay(io);
+    ben10_ingame::DrawInGameModsOverlay(io, "Ben 10: Omniverse");
     return true;
   }
 };

@@ -233,4 +233,265 @@ inline bool ExtractLzfContainers(const std::filesystem::path& extracted_dir,
   return true;
 }
 
+inline void WriteBE32(uint8_t* p, uint32_t v) {
+  p[0] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+  p[1] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+  p[2] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+  p[3] = static_cast<uint8_t>(v & 0xFFu);
+}
+
+// Encodes a <=32KB block in valid LZF format (32-byte literal chunks + RLE/back-ref compression)
+inline void CompressLzfBlock(const uint8_t* src, size_t len, std::vector<uint8_t>& out) {
+  size_t i = 0;
+  std::vector<uint8_t> lit;
+  lit.reserve(32);
+  auto flush_lit = [&]() {
+    if (lit.empty()) return;
+    out.push_back(static_cast<uint8_t>(lit.size() - 1));
+    out.insert(out.end(), lit.begin(), lit.end());
+    lit.clear();
+  };
+  while (i < len) {
+    // Simple fast RLE check (back-reference distance = 1) for repeated bytes (zeros, padding)
+    if (i > 0 && i + 3 <= len && src[i] == src[i - 1] && src[i + 1] == src[i - 1] &&
+        src[i + 2] == src[i - 1]) {
+      flush_lit();
+      size_t run = 3;
+      const size_t max_run = std::min<size_t>(264, len - i);
+      while (run < max_run && src[i + run] == src[i - 1]) ++run;
+      if (run - 2 < 7) {
+        out.push_back(static_cast<uint8_t>((run - 2) << 5));
+        out.push_back(0x00);
+      } else {
+        out.push_back(static_cast<uint8_t>(7u << 5));
+        out.push_back(static_cast<uint8_t>(run - 9));
+        out.push_back(0x00);
+      }
+      i += run;
+      continue;
+    }
+    lit.push_back(src[i++]);
+    if (lit.size() == 32) flush_lit();
+  }
+  flush_lit();
+}
+
+inline bool CompressVe2File(const std::vector<uint8_t>& raw, const std::filesystem::path& out_path) {
+  if (raw.empty()) return false;
+  constexpr size_t kBlk = 32768u;
+  const uint32_t nblk = static_cast<uint32_t>((raw.size() + kBlk - 1) / kBlk);
+  const size_t hdr_sz = 16u + static_cast<size_t>(nblk) * 4u;
+
+  std::vector<uint32_t> offsets(nblk, 0);
+  std::vector<uint8_t> payload;
+  payload.reserve(raw.size());
+
+  for (uint32_t b = 0; b < nblk; ++b) {
+    offsets[b] = static_cast<uint32_t>(hdr_sz + payload.size());
+    const size_t start = static_cast<size_t>(b) * kBlk;
+    const size_t chunk = std::min<size_t>(kBlk, raw.size() - start);
+    CompressLzfBlock(raw.data() + start, chunk, payload);
+  }
+
+  std::vector<uint8_t> file_buf(hdr_sz + payload.size(), 0);
+  WriteBE32(file_buf.data() + 0, 0x2FA9C056u);
+  WriteBE32(file_buf.data() + 4, 0xCD332E57u);
+  WriteBE32(file_buf.data() + 8, static_cast<uint32_t>(raw.size()));
+  WriteBE32(file_buf.data() + 12, nblk);
+  for (uint32_t b = 0; b < nblk; ++b) {
+    WriteBE32(file_buf.data() + 16u + static_cast<size_t>(b) * 4u, offsets[b]);
+  }
+  std::copy(payload.begin(), payload.end(), file_buf.begin() + static_cast<std::ptrdiff_t>(hdr_sz));
+
+  std::error_code ec;
+  if (out_path.has_parent_path()) std::filesystem::create_directories(out_path.parent_path(), ec);
+  std::ofstream ofs(out_path, std::ios::binary | std::ios::trunc);
+  if (!ofs.is_open()) return false;
+  ofs.write(reinterpret_cast<const char*>(file_buf.data()),
+            static_cast<std::streamsize>(file_buf.size()));
+  return ofs.good();
+}
+
+// Repacks edited .bin files from mods_workspace/extracted_lzf/ back into valid VE2 LZF containers in mods/ov_lzf_repack/
+inline bool RepackLzfWorkspaceToMod(const std::filesystem::path& workspace_lzf_dir,
+                                    const std::filesystem::path& mods_dir,
+                                    size_t& out_count, std::string& error_out) {
+  out_count = 0;
+  std::error_code ec;
+  if (!std::filesystem::exists(workspace_lzf_dir, ec)) {
+    error_out = "Pasta mods_workspace/extracted_lzf/ nao encontrada. Extraia os arquivos LZF primeiro.";
+    return false;
+  }
+  const auto mod_root = mods_dir / "ov_lzf_repack";
+  auto extract_hex_target = [](const std::string& fname, const std::string& ext) -> std::string {
+    const std::string suffix = ext + ".bin";
+    if (fname.size() <= suffix.size() ||
+        fname.compare(fname.size() - suffix.size(), suffix.size(), suffix) != 0) {
+      return "";
+    }
+    const std::string stem = fname.substr(0, fname.size() - suffix.size());
+    const size_t us = stem.rfind('_');
+    const std::string hash = (us != std::string::npos) ? stem.substr(us + 1) : stem;
+    if (hash.size() != 16) return "";
+    return hash + ext;
+  };
+
+  for (const auto& [sub, ext] : std::vector<std::pair<std::string, std::string>>{
+           {"EntityTemplates", ".et"}, {"Maps", ".map"}}) {
+    const auto src_sub = workspace_lzf_dir / sub;
+    if (!std::filesystem::exists(src_sub, ec)) continue;
+    for (const auto& entry : std::filesystem::directory_iterator(src_sub, ec)) {
+      if (!entry.is_regular_file(ec)) continue;
+      const auto target_name = extract_hex_target(entry.path().filename().string(), ext);
+      if (target_name.empty()) continue;
+      std::ifstream ifs(entry.path(), std::ios::binary | std::ios::ate);
+      if (!ifs.is_open()) continue;
+      const auto sz = ifs.tellg();
+      if (sz <= 0) continue;
+      std::vector<uint8_t> raw(static_cast<size_t>(sz));
+      ifs.seekg(0, std::ios::beg);
+      if (!ifs.read(reinterpret_cast<char*>(raw.data()), sz)) continue;
+      if (CompressVe2File(raw, mod_root / sub / target_name)) {
+        ++out_count;
+      }
+    }
+  }
+  if (out_count == 0) {
+    error_out = "Nenhum arquivo .et.bin / .map.bin encontrado em mods_workspace/extracted_lzf/.";
+    return false;
+  }
+  std::ofstream mfs(mod_root / "mod.json", std::ios::trunc);
+  mfs << "{\n"
+      << "  \"name\": \"[LZF Repack] Mods Customizados Omniverse\",\n"
+      << "  \"author\": \"Omniverse Dev Kit (LZF 32 KB)\",\n"
+      << "  \"version\": \"1.0.0\",\n"
+      << "  \"description\": \"Pacote gerado automaticamente a partir de " << out_count
+      << " arquivo(s) .bin editados.\"\n"
+      << "}\n";
+  return true;
+}
+
+// 1-Click Young <-> Teen Skin Swap mod generator (non-destructive copy inside mods/)
+inline bool GenerateYoungTeenSkinSwapMod(const std::filesystem::path& extracted_dir,
+                                         const std::filesystem::path& mods_dir,
+                                         std::string& error_out) {
+  std::error_code ec;
+  const auto et_src = extracted_dir / "EntityTemplates";
+  if (!std::filesystem::exists(et_src, ec)) {
+    error_out = "Pasta extracted/EntityTemplates nao encontrada.";
+    return false;
+  }
+  const auto mod_dir = mods_dir / "ov_skin_swap_young_teen";
+  const auto et_dst = mod_dir / "EntityTemplates";
+  std::filesystem::create_directories(et_dst, ec);
+
+  static constexpr std::pair<const char*, const char*> kPairs[] = {
+      {"0E1CC266EE72FBDD.et", "B8E0A73E928983C2.et"}, // Ben Teen <-> Young
+      {"D55BF0CD3292478E.et", "DA2132E972B33DC5.et"}, // Cannonbolt Teen <-> Young
+      {"95EE6E27B3D7153D.et", "726CE8716CEEEE0F.et"}, // Arctiguana Teen <-> Young
+      {"F027765FE955EE50.et", "B6C94CF9D24C8B31.et"}, // Diamondhead Teen <-> Young
+      {"C3FB505FCFAF0AAC.et", "AE8B81C57CCDCFCA.et"}, // Wildmutt Teen <-> Young
+      {"CD740E178041A9F8.et", "31B2B348F8F98765.et"}, // Wildvine Teen <-> Young
+      {"8C1A18FE4CD230EA.et", "5E5A464516DD7BFE.et"}, // FourArms Teen <-> Young
+  };
+  size_t copied = 0;
+  for (const auto& [a, b] : kPairs) {
+    if (std::filesystem::exists(et_src / a, ec) && std::filesystem::exists(et_src / b, ec)) {
+      std::filesystem::copy_file(et_src / a, et_dst / b, std::filesystem::copy_options::overwrite_existing, ec);
+      std::filesystem::copy_file(et_src / b, et_dst / a, std::filesystem::copy_options::overwrite_existing, ec);
+      ++copied;
+    }
+  }
+  if (copied == 0) {
+    error_out = "Nenhum par de skins Teen/Young encontrado em extracted/EntityTemplates/.";
+    return false;
+  }
+  std::ofstream mfs(mod_dir / "mod.json", std::ios::trunc);
+  mfs << "{\n"
+      << "  \"name\": \"[Skin Swap] Ben & Aliens Young <-> Teen\",\n"
+      << "  \"author\": \"Omniverse Dev Kit\",\n"
+      << "  \"version\": \"1.0.0\",\n"
+      << "  \"description\": \"Troca todas as skins Young <-> Teen (Ben, Cannonbolt, Arctiguana, Diamondhead, Wildmutt, Wildvine, Four Arms).\"\n"
+      << "}\n";
+  return true;
+}
+
+// 1-Click Debug $TEST_CHAR_Arctiguana or Boss Swap mod generator
+inline bool GenerateOmniverseCharSwapMod(const std::filesystem::path& extracted_dir,
+                                         const std::filesystem::path& mods_dir,
+                                         const std::string& mod_folder,
+                                         const std::string& display_name,
+                                         const std::string& src_et,
+                                         const std::string& dst_et,
+                                         std::string& error_out) {
+  std::error_code ec;
+  const auto src_path = extracted_dir / "EntityTemplates" / src_et;
+  if (!std::filesystem::exists(src_path, ec)) {
+    error_out = "Arquivo fonte nao encontrado: EntityTemplates/" + src_et;
+    return false;
+  }
+  const auto mod_dir = mods_dir / mod_folder;
+  std::filesystem::create_directories(mod_dir / "EntityTemplates", ec);
+  std::filesystem::copy_file(src_path, mod_dir / "EntityTemplates" / dst_et,
+                             std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec) {
+    error_out = "Falha ao copiar arquivo de swap: " + ec.message();
+    return false;
+  }
+  std::ofstream mfs(mod_dir / "mod.json", std::ios::trunc);
+  mfs << "{\n"
+      << "  \"name\": \"" << display_name << "\",\n"
+      << "  \"author\": \"Omniverse Dev Kit\",\n"
+      << "  \"version\": \"1.0.0\",\n"
+      << "  \"description\": \"Swap nao-destrutivo: " << src_et << " -> " << dst_et << ".\"\n"
+      << "}\n";
+  return true;
+}
+
+// Exports readable ASCII/UTF-8 strings from decompressed .loc files to CSV for PT-BR translation
+inline bool ExportLocStringsCsv(const std::filesystem::path& extracted_dir,
+                                const std::filesystem::path& out_csv,
+                                size_t& out_strings, std::string& error_out) {
+  out_strings = 0;
+  std::error_code ec;
+  if (out_csv.has_parent_path()) std::filesystem::create_directories(out_csv.parent_path(), ec);
+  std::ofstream ofs(out_csv, std::ios::trunc);
+  if (!ofs.is_open()) {
+    error_out = "Falha ao criar CSV de traducao.";
+    return false;
+  }
+  ofs << "File,OffsetHex,OriginalText,TranslatedPTBR\n";
+  for (const char* sub : {"EntityTemplates", "Maps"}) {
+    const auto dir = extracted_dir / sub;
+    if (!std::filesystem::exists(dir, ec)) continue;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir, ec)) {
+      if (!entry.is_regular_file(ec) || entry.path().extension().string() != ".loc") continue;
+      uint32_t uncomp = 0, blocks = 0;
+      std::vector<uint8_t> dec;
+      if (!DecompressVe2File(entry.path(), 65536, uncomp, blocks, dec)) continue;
+      std::string cur;
+      size_t start_off = 0;
+      for (size_t i = 0; i < dec.size(); ++i) {
+        const unsigned char c = dec[i];
+        if (c >= 32 && c < 127 && c != '"') {
+          if (cur.empty()) start_off = i;
+          cur.push_back(static_cast<char>(c));
+        } else {
+          if (cur.size() >= 6 && cur.find(' ') != std::string::npos) {
+            ofs << entry.path().filename().string() << ",0x" << std::hex << start_off << std::dec
+                << ",\"" << cur << "\",\"\"\n";
+            ++out_strings;
+          }
+          cur.clear();
+        }
+      }
+    }
+  }
+  if (out_strings == 0) {
+    error_out = "Nenhuma string encontrada nos arquivos .loc.";
+    return false;
+  }
+  return true;
+}
+
 }  // namespace omniverse_devkit
