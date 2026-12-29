@@ -1714,10 +1714,40 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           size_t count = 0;
           std::string err;
           if (omniverse_devkit::ExportAssetIndex(game_root, out_txt, count, err)) {
-            state.SetToast("Indice de " + std::to_string(count) + " assets salvo!", false, now_sec);
+            state.SetToast("Indice decodificado de " + std::to_string(count) + " assets salvo!", false, now_sec);
             OpenPathInExplorer(out_txt.parent_path());
           } else {
             state.SetToast("Erro ao exportar indice: " + err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Extrair LZF (.et/.map)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root =
+              omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_dir = state.exe_dir / "mods_workspace" / "extracted_lzf";
+          size_t count = 0;
+          std::string err;
+          if (omniverse_devkit::ExtractLzfContainers(game_root, out_dir, true, true, false, count, err)) {
+            state.SetToast("Descomprimidos " + std::to_string(count) + " arquivos .et/.map via LZF!", false, now_sec);
+            OpenPathInExplorer(out_dir);
+          } else {
+            state.SetToast("Erro LZF: " + err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Extrair Textos (.loc)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root =
+              omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_dir = state.exe_dir / "mods_workspace" / "extracted_lzf";
+          size_t count = 0;
+          std::string err;
+          if (omniverse_devkit::ExtractLzfContainers(game_root, out_dir, false, false, true, count, err)) {
+            state.SetToast("Descomprimidos " + std::to_string(count) + " arquivos .loc via LZF!", false, now_sec);
+            OpenPathInExplorer(out_dir);
+          } else {
+            state.SetToast("Erro LZF (.loc): " + err, true, now_sec);
           }
         }
 

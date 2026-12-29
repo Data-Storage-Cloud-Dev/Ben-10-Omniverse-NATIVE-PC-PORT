@@ -21,12 +21,12 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Preset Turbo 60 FPS & Controle de FPS:** seletor de limite de FPS (`Auto / 30 / 60 / 120`) + preset **Turbo 60 FPS (Vulkan + 1x + Log Normal)** otimizado para GPUs de 4 GB.
 - **Modo Foto (`F9`):** grade 3×3 (`G`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
 - **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
-- **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg` e inspetor de blocos `FAAFFAAF` em `mods_workspace/`.
+- **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg`, **Descompressor/Extrator LZF 32 KB (`EntityTemplates` / `.map` / `.loc`)** integrado ao Launcher e documentação técnica completa em [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) + [tools/inspect_assets.py](tools/inspect_assets.py).
 - **Qualidade de Vida & Comunidade:** Pular Logos Iniciais (`skip_intro`), Overlay de Métricas (`F10`), Discord Rich Presence, Perfis de Save (`saves_profiles/`) + Backup `.zip`, Auto-Updater, Multi-idioma (`PT-BR` / `EN` / `ES`), Launcher nativo no Linux/Steam Deck e Controles Touch + seletor SAF no Android.
 
 ---
 
-## Principais Funcionalidades (`v0.8.0`)
+## Principais Funcionalidades (`v0.9.0`)
 
 ### Multiplataforma & Gráficos
 - **Windows x64 (Direct3D 12 & Vulkan):** executável nativo compilado com Clang/LLVM (`omniverse_recomp.exe`), GPU dedicada automática (`NvOptimusEnablement`, `AmdPowerXpressRequestHighPerformance` + seleção DXGI por maior VRAM), escalonamento interno (`1x`–`4x`) e `fast_gpu_mode`.
@@ -42,9 +42,9 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Diagnóstico & Logs Rotativos:** `logs/latest.log` (histórico de 5 sessões) + botão **Copiar Resumo de Diagnóstico** pronto para abrir Issues.
 
 ### Mods, Customização & Ferramentas para Criadores
-- **Customizador de Cores em Tempo Real na GPU (`v0.8.0`):** hook direto em `D3DDevice_SetTextureFetchConstant` recolorindo texturas DXT1/3/5 em RAM física (0 MB extras em disco), com 8 presets prontos, seletores RGB independentes (*Omnitrix/HUD* vs *Roupa/Aliens*), *Modo Foco Neon* e **Presets Compartilháveis (`.json`)**.
+- **Customizador de Cores em Tempo Real na GPU (`v0.9.0`):** hook direto em `D3DDevice_SetTextureFetchConstant` recolorindo texturas DXT1/3/5 em RAM física (0 MB extras em disco), com 8 presets prontos, seletores RGB independentes (*Omnitrix/HUD* vs *Roupa/Aliens*), *Modo Foco Neon* e **Presets Compartilháveis (`.json`)**.
 - **Preset Turbo 60 FPS & Limite de FPS:** seletor de FPS (`Auto / 30 / 60 / 120`) + preset **Turbo 60 FPS (Vulkan + 1x + Log Normal)** otimizado para GPUs de 4 GB.
-- **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg` e inspetor de blocos `FAAFFAAF` em `mods_workspace/`.
+- **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg`, **Descompressor/Extrator LZF 32 KB (`EntityTemplates` / `.map` / `.loc`)** integrado ao Launcher e documentação técnica completa em [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) + [tools/inspect_assets.py](tools/inspect_assets.py).
 - **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
 - **Modo Foto (`F9`):** grade 3×3 (`G`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
 - **Overlay de Métricas (`F10`):** FPS, Frametime (ms), GPU + API ativa e uso de RAM em tempo real.
@@ -55,17 +55,17 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 ## Instalação Rápida
 
 ### Windows x64
-1. Baixe `omniverse_recomp-v0.8.0-windows-x64.zip` na aba **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)** e extraia em uma pasta.
+1. Baixe `omniverse_recomp-v0.9.0-windows-x64.zip` na aba **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)** e extraia em uma pasta.
 2. Copie os arquivos extraídos da sua própria ISO de Xbox 360 para `extracted/` (deve conter `extracted/default.xex`).
 3. Abra **`OmniverseLauncher.exe`**, confirme `[OK] default.xex encontrado` e clique em **JOGAR**.
 
 ### Linux x64 / Steam Deck
-1. Baixe `omniverse_recomp-v0.8.0-linux-x64.tar.gz` nas **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)** e extraia.
+1. Baixe `omniverse_recomp-v0.9.0-linux-x64.tar.gz` nas **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)** e extraia.
 2. Coloque os arquivos extraídos em `./extracted/` (contendo `default.xex`).
 3. Execute `./OmniverseLauncher` (interface gráfica) ou `./launch.sh` (direto no jogo).
 
 ### Android ARM64 (Experimental)
-1. Instale `omniverse_recomp-v0.8.0-android-arm64.apk` das **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)**.
+1. Instale `omniverse_recomp-v0.9.0-android-arm64.apk` das **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)**.
 2. Ao abrir pela primeira vez, use o botão **Select Folder (SAF)** para importar sua pasta `extracted/` (ou copie manualmente para `/sdcard/Android/data/dev.ben10recomp.omniverse/files/extracted/`).
 3. Use um controle Bluetooth/USB-C ou os controles touch virtuais (`[PAD]` no canto superior direito).
 
