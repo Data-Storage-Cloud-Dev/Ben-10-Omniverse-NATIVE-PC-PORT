@@ -16,9 +16,6 @@ option(
 
 if (REXSDK_DIR)
   add_subdirectory("${REXSDK_DIR}" rexglue-sdk)
-  if (ANDROID AND EXISTS "${REXSDK_DIR}/cmake/rexglue_android.cmake")
-    include("${REXSDK_DIR}/cmake/rexglue_android.cmake")
-  endif ()
 else ()
   find_package(rexglue 0.16.1 REQUIRED CONFIG)
 endif ()
@@ -77,7 +74,7 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.8.0"
+      OMNIVERSE_BUILD_VERSION="1.0.2"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -95,10 +92,7 @@ if (OMNIVERSE_USE_PREGENERATED)
   )
   target_compile_options(omniverse_recomp_recompiled PRIVATE ${REXGLUE_RECOMP_OPTIONS})
 
-  if (ANDROID)
-    # On Android, ReXActivity loads libomniverse_recomp.so and invokes SDL_main exported by REX_TITLE_APP.
-    add_library(omniverse_recomp SHARED src/main.cpp)
-  elseif (WIN32)
+  if (WIN32)
     add_executable(omniverse_recomp WIN32 src/main.cpp)
   else ()
     add_executable(omniverse_recomp src/main.cpp)
@@ -111,14 +105,14 @@ if (OMNIVERSE_USE_PREGENERATED)
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.8.0"
+      OMNIVERSE_BUILD_VERSION="1.0.2"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(
     omniverse_recomp PRIVATE omniverse_recomp_recompiled omniverse_recomp_common rex::sdk
   )
   if (WIN32)
-    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi)
+    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
   if (REXGLUE_SHADER_CACHE_SOURCE)
     target_sources(omniverse_recomp PRIVATE ${REXGLUE_SHADER_CACHE_SOURCE})
@@ -129,14 +123,6 @@ if (OMNIVERSE_USE_PREGENERATED)
     )
   endif ()
   rexglue_configure_target(omniverse_recomp)
-  if (ANDROID AND COMMAND rexglue_add_android_apk)
-    rexglue_add_android_apk(
-      omniverse_recomp_apk
-      TARGET omniverse_recomp
-      PACKAGE "dev.ben10recomp.omniverse"
-      LABEL "Ben 10: Omniverse"
-    )
-  endif ()
 else ()
   rexglue_project(omniverse_recomp OUTPUT_DIR generated/default)
 
@@ -145,15 +131,12 @@ else ()
   target_compile_definitions(
     omniverse_recomp_common
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.8.0"
+      OMNIVERSE_BUILD_VERSION="1.0.2"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
 
-  if (ANDROID)
-    # On Android, ReXActivity loads libomniverse_recomp.so and invokes SDL_main exported by REX_TITLE_APP.
-    add_library(omniverse_recomp SHARED src/main.cpp)
-  elseif (WIN32)
+  if (WIN32)
     add_executable(omniverse_recomp WIN32 src/main.cpp)
   else ()
     add_executable(omniverse_recomp src/main.cpp)
@@ -163,11 +146,11 @@ else ()
   target_compile_definitions(
     omniverse_recomp
     PRIVATE
-      OMNIVERSE_BUILD_VERSION="0.8.0"
+      OMNIVERSE_BUILD_VERSION="1.0.2"
       OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
   )
   target_link_libraries(omniverse_recomp PRIVATE omniverse_recomp_common)
   if (WIN32)
-    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi)
+    target_link_libraries(omniverse_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
 endif ()
