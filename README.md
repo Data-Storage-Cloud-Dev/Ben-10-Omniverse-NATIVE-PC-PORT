@@ -42,10 +42,11 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Diagnóstico & Logs Rotativos:** `logs/latest.log` (histórico de 5 sessões) + botão **Copiar Resumo de Diagnóstico** pronto para abrir Issues.
 
 ### Mods, Customização & Ferramentas para Criadores
+- **Customizador de Cores em Tempo Real na GPU (`v0.8.0`):** hook direto em `D3DDevice_SetTextureFetchConstant` recolorindo texturas DXT1/3/5 em RAM física (0 MB extras em disco), com 8 presets prontos, seletores RGB independentes (*Omnitrix/HUD* vs *Roupa/Aliens*), *Modo Foco Neon* e **Presets Compartilháveis (`.json`)**.
 - **Preset Turbo 60 FPS & Limite de FPS:** seletor de FPS (`Auto / 30 / 60 / 120`) + preset **Turbo 60 FPS (Vulkan + 1x + Log Normal)** otimizado para GPUs de 4 GB.
 - **Dev Kit Vicious Engine 2:** índice de assets `.et` / `.map` / `.rcfg` e inspetor de blocos `FAAFFAAF` em `mods_workspace/`.
 - **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
-- **Modo Foto (`F9`):** grade 3×3 (`G`), zoom/FOV ao vivo (`Q/E` ou `[/]`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
+- **Modo Foto (`F9`):** grade 3×3 (`G`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
 - **Overlay de Métricas (`F10`):** FPS, Frametime (ms), GPU + API ativa e uso de RAM em tempo real.
 - **Discord Rich Presence:** exibe jogo e modo ativo no perfil do Discord (Windows e Linux).
 
@@ -65,8 +66,16 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ### Android ARM64 (Experimental)
 1. Instale `omniverse_recomp-v0.8.0-android-arm64.apk` das **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT/releases/latest)**.
-2. Ao abrir pela primeira vez, use o botão **Select Folder (SAF)** para importar sua pasta `extracted/` (ou copie manualmente para `/sdcard/Android/data/<package>/files/extracted/`).
+2. Ao abrir pela primeira vez, use o botão **Select Folder (SAF)** para importar sua pasta `extracted/` (ou copie manualmente para `/sdcard/Android/data/dev.ben10recomp.omniverse/files/extracted/`).
 3. Use um controle Bluetooth/USB-C ou os controles touch virtuais (`[PAD]` no canto superior direito).
+
+---
+
+## Outros Ports da Coleção Ben 10 (Xbox 360 → PC / Linux / Android)
+
+- **[Ben 10: Alien Force – Vilgax Attacks](https://github.com/Data-Storage-Cloud-Dev/Ben-10-AF-VA)**
+- **[Ben 10 Ultimate Alien: Cosmic Destruction](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT)**
+- **[Guia de Arquivos (`XBOX360-PORT-FILES`)](https://github.com/Data-Storage-Cloud-Dev/XBOX360-PORT-FILES)**
 
 ---
 
