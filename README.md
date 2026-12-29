@@ -7,9 +7,9 @@
 
 Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **Android ARM64**) do jogo de Xbox 360 **Ben 10: Omniverse** (*Title ID `44500802`*, Monkey Bar Games), construído por meio de **recompilação estática PowerPC → C++** com o **[ReXGlue SDK 0.16.1](https://github.com/rexglue/rexglue-sdk)**.
 
+> **Status da Última Build (`v1.0.2`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
+
 > **Aviso Legal / Disclaimer:** Este repositório **NÃO contém** nenhuma ISO, `default.xex`, vídeos, áudio, texturas, modelos ou qualquer arquivo protegido por direitos autorais da Cartoon Network, D3Publisher, Monkey Bar Games ou Microsoft. Você **precisa fornecer os arquivos extraídos da sua própria cópia legal** do jogo de Xbox 360 na pasta `extracted/`.
->
-> **Status da Release `v1.0.2`:** Esta versão foi compilada e publicada automaticamente (Windows x64, Linux x64 e Android ARM64), **mas ainda não foi testada manualmente em jogo**. Caso encontre algum problema, anexe o resumo gerado na aba *Diagnóstico & Logs* do Launcher ao abrir uma Issue.
 
 ---
 
