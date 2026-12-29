@@ -1,5 +1,4 @@
 #include "metrics_overlay.h"
-#include "photo_mode.h"
 
 #include <chrono>
 #include <cstdint>
@@ -10,6 +9,9 @@
 #include <imgui.h>
 #include <rex/input_keys.h>
 
+#include "ingame_mods_ui.h"
+#include "photo_mode.h"
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -19,10 +21,6 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
-#endif
-#if defined(__linux__) || defined(__ANDROID__)
-#include <fstream>
-#include <sstream>
 #endif
 
 namespace omniverse {
@@ -40,19 +38,6 @@ uint64_t QueryProcessRamMb() {
   if (GetProcessMemoryInfo(GetCurrentProcess(),
                            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
     return static_cast<uint64_t>(pmc.WorkingSetSize) / (1024ull * 1024ull);
-  }
-#elif defined(__linux__) || defined(__ANDROID__)
-  std::ifstream status("/proc/self/status");
-  std::string line;
-  while (std::getline(status, line)) {
-    if (line.rfind("VmRSS:", 0) == 0) {
-      std::istringstream iss(line.substr(6));
-      uint64_t kb = 0;
-      if (iss >> kb) {
-        return kb / 1024ull;
-      }
-      break;
-    }
   }
 #endif
   return 0;
@@ -119,15 +104,23 @@ class MetricsOverlay final : public rex::ui::DialogBase {
   uint64_t cached_ram_mb_ = 0;
 };
 
+class PhotoHotkeyListener final : public rex::ui::DialogBase {
+ public:
+  bool Draw(ImGuiIO& io) override {
+    omniverse::DrawPhotoModeOverlay(io);
+    ben10_ingame::DrawInGameModsOverlay(io, "Ben 10: Omniverse");
+    return true;
+  }
+};
+
 std::unique_ptr<rex::ui::IDialog> CreateMetricsOverlay(rex::ui::IUISystem&) {
   return std::make_unique<MetricsOverlay>();
 }
 
-class PhotoHotkeyListener final : public rex::ui::DialogBase {
- public:
-  bool Draw(ImGuiIO& io) override { omniverse::DrawPhotoModeOverlay(io); return true; }
-};
-std::unique_ptr<rex::ui::IDialog> CreatePhotoListener(rex::ui::IUISystem&) { return std::make_unique<PhotoHotkeyListener>(); }
+std::unique_ptr<rex::ui::IDialog> CreatePhotoListener(rex::ui::IUISystem&) {
+  return std::make_unique<PhotoHotkeyListener>();
+}
+
 constexpr rex::ui::OverlayConfig kMetricsOverlayConfig[] = {
     {"metrics", {rex::VirtualKey::kF10}, CreateMetricsOverlay},
     {"photo_hotkeys", {}, CreatePhotoListener},

@@ -104,7 +104,7 @@ TargetHsv MakeTarget(int r, int g, int b) {
 }
 
 bool RecolorRgb565(uint16_t& color, const TargetHsv& omni_t, const TargetHsv& jacket_t,
-                   bool neon_only) {
+                   const TargetHsv& rook_t, bool neon_only, float hue_tol, bool rook_enabled) {
   const float r = static_cast<float>((color >> 11) & 31u) / 31.0f;
   const float g = static_cast<float>((color >> 5) & 63u) / 63.0f;
   const float b = static_cast<float>(color & 31u) / 31.0f;
@@ -112,13 +112,17 @@ bool RecolorRgb565(uint16_t& color, const TargetHsv& omni_t, const TargetHsv& ja
   float h = 0.0f, s = 0.0f, v = 0.0f;
   RgbToHsv(r, g, b, h, s, v);
 
-  const bool is_neon_green = (h >= 72.0f && h <= 155.0f && s >= 0.48f && v >= 0.42f);
-  const bool is_med_green = (!neon_only && h >= 65.0f && h <= 165.0f && s >= 0.25f && v >= 0.14f);
-  if (!is_neon_green && !is_med_green) {
+  const float h_lo = std::max(55.0f, 115.0f - hue_tol);
+  const float h_hi = std::min(175.0f, 115.0f + hue_tol);
+  const bool is_neon_green = (h >= h_lo && h <= h_hi && s >= 0.48f && v >= 0.42f);
+  const bool is_med_green = (!neon_only && h >= h_lo - 6.0f && h <= h_hi + 8.0f && s >= 0.25f && v >= 0.14f);
+  const bool is_rook_blue = (rook_enabled && h >= 188.0f && h <= 238.0f && s >= 0.35f && v >= 0.22f);
+
+  if (!is_neon_green && !is_med_green && !is_rook_blue) {
     return false;
   }
 
-  const TargetHsv& tgt = is_neon_green ? omni_t : jacket_t;
+  const TargetHsv& tgt = is_rook_blue ? rook_t : (is_neon_green ? omni_t : jacket_t);
   float nr = r, ng = g, nb = b;
   if (tgt.s < 0.08f) {
     const float nv = std::clamp(v * (0.20f + 0.80f * tgt.v), 0.0f, 1.0f);
@@ -217,6 +221,8 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   const auto cfg = omniverse::gameplay::GetCustomColors();
   const TargetHsv omni_t = MakeTarget(cfg.omnitrix_r, cfg.omnitrix_g, cfg.omnitrix_b);
   const TargetHsv jacket_t = MakeTarget(cfg.jacket_r, cfg.jacket_g, cfg.jacket_b);
+  const TargetHsv rook_t = MakeTarget(cfg.rook_r, cfg.rook_g, cfg.rook_b);
+  const float hue_tol = static_cast<float>(std::clamp(cfg.hue_tolerance, 15, 65));
   const bool big_endian = (((dw0 >> 2) & 0x3u) == 1u);
 
   size_t changed = 0;
@@ -226,8 +232,8 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
     uint16_t c1 = Read16(cptr + 2, big_endian);
     const bool was_gt = (c0 > c1);
 
-    const bool m0 = RecolorRgb565(c0, omni_t, jacket_t, cfg.neon_only_mode);
-    const bool m1 = RecolorRgb565(c1, omni_t, jacket_t, cfg.neon_only_mode);
+    const bool m0 = RecolorRgb565(c0, omni_t, jacket_t, rook_t, cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled);
+    const bool m1 = RecolorRgb565(c1, omni_t, jacket_t, rook_t, cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled);
     if (m0 || m1) {
       if (is_dxt1) {
         if (was_gt && c0 <= c1) {
