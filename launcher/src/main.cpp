@@ -2148,15 +2148,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::Separator();
         ImGui::Spacing();
         ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
-                           "Filtros Visuais, Speedrun (F6) & Menu In-Game (F4)");
+                           "Filtros Visuais, Speedrun (F6) & Menu In-Game (F2)");
         static constexpr const char* kPhotoFilters[] = {
             "Original", "Noir (Cinematografico)", "Retro Sepia", "Alto Contraste", "Omnitrix Night"};
         ImGui::SetNextItemWidth(240.0f);
-        ImGui::Combo("Filtro Visual (F4)", &state.config.photo_filter, kPhotoFilters, 5);
+        ImGui::Combo("Filtro Visual (F2)", &state.config.photo_filter, kPhotoFilters, 5);
         ImGui::Checkbox("Exibir Cronometro Speedrun RTA (F6)", &state.config.speedrun_timer);
         ImGui::SameLine();
         ImGui::Checkbox("Pop-ups de Conquistas (Omnitrix Toast)", &state.config.achievements_toast);
-        ImGui::TextDisabled("Dica: aperte F4 dentro do jogo para abrir o Menu Rapido de Mods!");
+        ImGui::TextDisabled("Dica: aperte F2 dentro do jogo para abrir o Menu Rapido de Mods!");
         ImGui::Spacing();
         if (ImGui::Button("Abrir Pasta Screenshots")) {
           const auto shots_dir =
