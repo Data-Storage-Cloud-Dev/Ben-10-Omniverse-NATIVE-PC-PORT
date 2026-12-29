@@ -571,6 +571,19 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_str("overlay_position", cfg.overlay_position);
   read_bool("discord_rpc", cfg.discord_rpc);
   read_str("language", cfg.language);
+  read_bool("show_hud", cfg.show_hud);
+  read_int("fov_offset", cfg.fov_offset);
+  read_bool("infinite_energy", cfg.infinite_energy);
+  read_bool("god_mode", cfg.god_mode);
+  read_bool("hardcore_mode", cfg.hardcore_mode);
+  {
+    int spd = static_cast<int>(cfg.game_speed * 100.0f + 0.5f);
+    read_int("game_speed_pct", spd);
+    cfg.game_speed = std::clamp(spd, 50, 200) / 100.0f;
+  }
+  read_int("photo_filter", cfg.photo_filter);
+  read_bool("speedrun_timer", cfg.speedrun_timer);
+  read_bool("achievements_toast", cfg.achievements_toast);
 
   read_bool("custom_colors_enabled", cfg.colors.enabled);
   read_int("ben_jacket_r", cfg.colors.jacket_r);
@@ -580,6 +593,12 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_int("omnitrix_g", cfg.colors.omnitrix_g);
   read_int("omnitrix_b", cfg.colors.omnitrix_b);
   read_bool("neon_only_mode", cfg.colors.neon_only_mode);
+  read_int("hue_tolerance", cfg.colors.hue_tolerance);
+  cfg.colors.hue_tolerance = std::clamp(cfg.colors.hue_tolerance, 15, 65);
+  read_bool("rook_tint_enabled", cfg.colors.rook_tint_enabled);
+  read_int("rook_r", cfg.colors.rook_r);
+  read_int("rook_g", cfg.colors.rook_g);
+  read_int("rook_b", cfg.colors.rook_b);
 
   if (auto it = values.find("enabled_mods");
       it != values.end() && it->second.kind == JsonValue::Kind::kStringArray) {
@@ -666,6 +685,15 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_str("overlay_position", cfg.overlay_position);
   write_bool("discord_rpc", cfg.discord_rpc);
   write_str("language", cfg.language);
+  write_bool("show_hud", cfg.show_hud);
+  write_int("fov_offset", cfg.fov_offset);
+  write_bool("infinite_energy", cfg.infinite_energy);
+  write_bool("god_mode", cfg.god_mode);
+  write_bool("hardcore_mode", cfg.hardcore_mode);
+  write_int("game_speed_pct", static_cast<int>(cfg.game_speed * 100.0f + 0.5f));
+  write_int("photo_filter", cfg.photo_filter);
+  write_bool("speedrun_timer", cfg.speedrun_timer);
+  write_bool("achievements_toast", cfg.achievements_toast);
 
   write_bool("custom_colors_enabled", cfg.colors.enabled);
   write_int("ben_jacket_r", cfg.colors.jacket_r);
@@ -675,6 +703,11 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_int("omnitrix_g", cfg.colors.omnitrix_g);
   write_int("omnitrix_b", cfg.colors.omnitrix_b);
   write_bool("neon_only_mode", cfg.colors.neon_only_mode);
+  write_int("hue_tolerance", cfg.colors.hue_tolerance);
+  write_bool("rook_tint_enabled", cfg.colors.rook_tint_enabled);
+  write_int("rook_r", cfg.colors.rook_r);
+  write_int("rook_g", cfg.colors.rook_g);
+  write_int("rook_b", cfg.colors.rook_b);
 
   out << "  \"enabled_mods\": [";
   for (size_t i = 0; i < cfg.enabled_mods.size(); ++i) {
