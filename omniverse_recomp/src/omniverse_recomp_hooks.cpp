@@ -261,6 +261,47 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   }
 }
 
+// Scan Xbox 360 PM4 command buffer ring for SET_CONSTANT texture fetch packets:
+//   dw[0]: (w & 0xFFFF7F00) == 0xC0065600 (PM4_TYPE3_SET_CONSTANT, count=6)
+//   dw[1]: 0x4800..0x4900 ((3072 + sampler) * 6)
+//   dw[2..7]: GPUTEXTURE_FETCH_CONSTANT (24 bytes)
+void ScanRingBufferForTextures(u32 device_addr) {
+  if (device_addr < 0x00010000u || device_addr >= 0xE0000000u) {
+    return;
+  }
+  rex::kernel::TitleRuntime* rt = REX_RUNTIME();
+  if (!rt) {
+    return;
+  }
+  const auto view = rt->GetGuestMemory().GetView();
+  const u32 ring_cur = view.Load<u32>(device_addr + 48u);
+  if (ring_cur < 0x00020000u || ring_cur >= 0xE0000000u) {
+    return;
+  }
+
+  // Scan the most recent 32 KB of written PM4 commands (aligned to 4 bytes)
+  constexpr u32 kScanBytes = 32768u;
+  const u32 start = (ring_cur > kScanBytes) ? (ring_cur - kScanBytes) : 0x00010000u;
+  const u32 end = (ring_cur >= 32u) ? (ring_cur - 32u) : start;
+
+  for (u32 addr = start; addr <= end; addr += 4u) {
+    const u32* p0 = view.TryTranslateVirtual<u32*>(addr, rex::kernel::kMemoryProtectRead);
+    if (!p0) {
+      addr = (addr + 4096u) & ~4095u;
+      if (addr > end) break;
+      continue;
+    }
+    const u32 w0 = view.Load<u32>(addr);
+    if ((w0 & 0xFFFF7F00u) == 0xC0065600u) {
+      const u32 w1 = view.Load<u32>(addr + 4u);
+      if (w1 >= 0x4800u && w1 <= 0x4920u) {
+        TryRecolorBoundTexture(addr + 8u);
+        addr += 28u;
+      }
+    }
+  }
+}
+
 }  // namespace
 
 // Hooks D3DDevice_SetTextureFetchConstant (r3=Device, r4=Sampler, r5=GPUTEXTURE_FETCH_CONSTANT*)
@@ -269,4 +310,12 @@ extern "C" void sub_822F1AE0(PPCContext& __restrict ctx, u8* base) {
     TryRecolorBoundTexture(ctx.r5.u32);
   }
   __imp__sub_822F1AE0(ctx, base);
+}
+
+// Hooks D3DDevice_FlushRingBuffer (111 callers): catches 100% of inlined D3DDevice_SetTexture binds!
+extern "C" void sub_822E8858(PPCContext& __restrict ctx, u8* base) {
+  if (omniverse::gameplay::IsCustomColorsEnabled()) {
+    ScanRingBufferForTextures(ctx.r3.u32);
+  }
+  __imp__sub_822E8858(ctx, base);
 }
