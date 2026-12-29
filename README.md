@@ -7,7 +7,7 @@
 
 Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **Android ARM64**) do jogo de Xbox 360 **Ben 10: Omniverse** (*Title ID `44500802`*, Monkey Bar Games), construído por meio de **recompilação estática PowerPC → C++** com o **[ReXGlue SDK 0.16.1](https://github.com/rexglue/rexglue-sdk)**.
 
-> **Status da Última Build (`v1.0.2`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
+> **Status da Última Build (`v1.0.3`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
 
 > **Aviso Legal / Disclaimer:** Este repositório **NÃO contém** nenhuma ISO, `default.xex`, vídeos, áudio, texturas, modelos ou qualquer arquivo protegido por direitos autorais da Cartoon Network, D3Publisher, Monkey Bar Games ou Microsoft. Você **precisa fornecer os arquivos extraídos da sua própria cópia legal** do jogo de Xbox 360 na pasta `extracted/`.
 
@@ -19,7 +19,11 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ---
 
-## Funcionalidades (Mods) Disponíveis (`v1.0.2`)
+## Funcionalidades (Mods) Disponíveis (`v1.0.3`)
+
+- **Correções da `v1.0.3`:**
+  - **Recolorização GPU corrigida (PM4 Type-0 + Type-3):** o scanner do ring buffer agora captura escritas diretas PM4 Type-0 emitidas pelo `SetTexture` inlined do Omniverse (`0x4800..0x48BF`), trata texturas Xenos macro-tiled e mipmaps (`dw4`/`dw5`), corrige o offset físico `0xE0000000` (`+0x1000`) e amplia a faixa de azul/índigo do Rook.
+  - **Swap seguro com correção de GUID BE64 (`0x28`):** troca Young↔Teen limitada aos 6 pares `$SKIN_*` compatíveis, novo **Swap Jogável entre `$CHAR_*`** (14 templates) e substituição do antigo mod de chefe Malware (sem `PlayerInput`, que travava o jogador) pelo **Preset Malware (Jogável - Cores)**, que também remove qualquer `mods/ov_boss_malware/` antigo.
 
 - **Customizador de Cores em Tempo Real na GPU (0 MB extras em disco):** interceptação direta dos pacotes PM4 da GPU Xenos (`SET_CONSTANT` / `SET_CONSTANT2` + `Present`) recolorindo texturas DXT1/3/5 em RAM física, com 8 presets prontos (*Original, Albedo, Ben 23, Bad Ben, Nega Ben, Ben 10.000, Eon, Dourado*), seletores RGB para **Omnitrix/HUD/Energia**, **Roupa/Aliens** e **Armadura do Rook**, modo *Foco Neon* e **Presets Compartilháveis (`.json`)** em `mods/color_presets/`.
 - **Geradores de Mods Locais Vicious Engine 2 (no Launcher, 1 clique):**

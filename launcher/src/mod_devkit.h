@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -371,7 +372,84 @@ inline bool RepackLzfWorkspaceToMod(const std::filesystem::path& workspace_lzf_d
   return true;
 }
 
-// 1-Click Young <-> Teen Skin Swap mod generator (non-destructive copy inside mods/)
+inline bool ParseHexGuidBE64(const std::string& filename, uint8_t out_guid[8]) {
+  std::string stem = filename;
+  if (stem.size() >= 3 && stem.substr(stem.size() - 3) == ".et") {
+    stem = stem.substr(0, stem.size() - 3);
+  }
+  if (stem.size() != 16) return false;
+  for (size_t i = 0; i < 8; ++i) {
+    const char hi = stem[i * 2];
+    const char lo = stem[i * 2 + 1];
+    auto hex_val = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      return -1;
+    };
+    const int hv = hex_val(hi);
+    const int lv = hex_val(lo);
+    if (hv < 0 || lv < 0) return false;
+    out_guid[i] = static_cast<uint8_t>((hv << 4) | lv);
+  }
+  return true;
+}
+
+// Decompresses a VE2 LZF .et template, patches its embedded BE64 GUID at offset 0x28
+// to match dst_et, and recompresses cleanly into out_path (preserves template lookup integrity).
+inline bool SwapEntityTemplateWithGuidFix(const std::filesystem::path& src_path,
+                                          const std::string& dst_et,
+                                          const std::filesystem::path& out_path,
+                                          std::string& error_out) {
+  uint8_t dst_guid[8]{};
+  if (!ParseHexGuidBE64(dst_et, dst_guid)) {
+    error_out = "Nome de arquivo destino invalido (esperado 16 hex + .et): " + dst_et;
+    return false;
+  }
+  uint32_t uncomp = 0, blocks = 0;
+  std::vector<uint8_t> dec;
+  if (!DecompressVe2File(src_path, 0, uncomp, blocks, dec)) {
+    error_out = "Falha ao descomprimir LZF de: " + src_path.filename().string();
+    return false;
+  }
+  if (dec.size() < 0x30u || ReadBE32(dec.data()) != 0xFAAFFAAFu) {
+    error_out = "Cabecalho FAAFFAAF invalido em: " + src_path.filename().string();
+    return false;
+  }
+  std::memcpy(dec.data() + 0x28u, dst_guid, 8u);
+  if (!CompressVe2File(dec, out_path)) {
+    error_out = "Falha ao recomprimir LZF para: " + dst_et;
+    return false;
+  }
+  return true;
+}
+
+struct PlayableCharSwapEntry {
+  const char* label;
+  const char* et_file;
+};
+
+inline const std::vector<PlayableCharSwapEntry>& GetPlayableCharCatalog() {
+  static const std::vector<PlayableCharSwapEntry> kCatalog = {
+      {"Feedback", "FD7FCA8705F1D671.et"},
+      {"Gravattack", "F9C2A4F65CC383F7.et"},
+      {"Bloxx", "E6F065615E92EEB2.et"},
+      {"Shocksquatch", "C7379DFD4A7BFE15.et"},
+      {"Heatblast", "50D991D5E96FF30D.et"},
+      {"XLR8", "FAA3A04D14AC74E1.et"},
+      {"Diamondhead", "32D3E603FB29BCB9.et"},
+      {"Cannonbolt", "005CB51EBC0EF6A2.et"},
+      {"Arctiguana", "1B3A70C3C731EC84.et"},
+      {"Eye Guy", "5F9EB8AD29B7B844.et"},
+      {"Wildmutt", "865CB6A2BC9816F6.et"},
+      {"Wildvine", "91FC4C915B0DBE44.et"},
+      {"Four Arms", "BD87362B73748C95.et"},
+      {"Debug Arctiguana ($TEST)", "A761B1AEC7263828.et"},
+  };
+  return kCatalog;
+}
+
+// 1-Click Young <-> Teen Skin Swap mod generator (only the 6 safe $SKIN_* pairs with GUID patch)
 inline bool GenerateYoungTeenSkinSwapMod(const std::filesystem::path& extracted_dir,
                                          const std::filesystem::path& mods_dir,
                                          std::string& error_out) {
@@ -385,21 +463,24 @@ inline bool GenerateYoungTeenSkinSwapMod(const std::filesystem::path& extracted_
   const auto et_dst = mod_dir / "EntityTemplates";
   std::filesystem::create_directories(et_dst, ec);
 
+  // Only swap the 6 matching $SKIN_* pairs (do NOT swap $CHAR_Ben_Teen <-> $CHAR_Ben_Young
+  // because their skeletons and player controllers differ).
   static constexpr std::pair<const char*, const char*> kPairs[] = {
-      {"0E1CC266EE72FBDD.et", "B8E0A73E928983C2.et"}, // Ben Teen <-> Young
-      {"D55BF0CD3292478E.et", "DA2132E972B33DC5.et"}, // Cannonbolt Teen <-> Young
-      {"95EE6E27B3D7153D.et", "726CE8716CEEEE0F.et"}, // Arctiguana Teen <-> Young
-      {"F027765FE955EE50.et", "B6C94CF9D24C8B31.et"}, // Diamondhead Teen <-> Young
-      {"C3FB505FCFAF0AAC.et", "AE8B81C57CCDCFCA.et"}, // Wildmutt Teen <-> Young
-      {"CD740E178041A9F8.et", "31B2B348F8F98765.et"}, // Wildvine Teen <-> Young
-      {"8C1A18FE4CD230EA.et", "5E5A464516DD7BFE.et"}, // FourArms Teen <-> Young
+      {"D55BF0CD3292478E.et", "DA2132E972B33DC5.et"},  // $SKIN_Cannonbolt Teen <-> Young
+      {"95EE6E27B3D7153D.et", "726CE8716CEEEE0F.et"},  // $SKIN_Arctiguana Teen <-> Young
+      {"F027765FE955EE50.et", "B6C94CF9D24C8B31.et"},  // $SKIN_Diamondhead Teen <-> Young
+      {"C3FB505FCFAF0AAC.et", "AE8B81C57CCDCFCA.et"},  // $SKIN_Wildmutt Teen <-> Young
+      {"CD740E178041A9F8.et", "31B2B348F8F98765.et"},  // $SKIN_Wildvine Teen <-> Young
+      {"8C1A18FE4CD230EA.et", "5E5A464516DD7BFE.et"},  // $SKIN_FourArms Teen <-> Young
   };
   size_t copied = 0;
   for (const auto& [a, b] : kPairs) {
     if (std::filesystem::exists(et_src / a, ec) && std::filesystem::exists(et_src / b, ec)) {
-      std::filesystem::copy_file(et_src / a, et_dst / b, std::filesystem::copy_options::overwrite_existing, ec);
-      std::filesystem::copy_file(et_src / b, et_dst / a, std::filesystem::copy_options::overwrite_existing, ec);
-      ++copied;
+      std::string err1, err2;
+      if (SwapEntityTemplateWithGuidFix(et_src / a, b, et_dst / b, err1) &&
+          SwapEntityTemplateWithGuidFix(et_src / b, a, et_dst / a, err2)) {
+        ++copied;
+      }
     }
   }
   if (copied == 0) {
@@ -408,15 +489,15 @@ inline bool GenerateYoungTeenSkinSwapMod(const std::filesystem::path& extracted_
   }
   std::ofstream mfs(mod_dir / "mod.json", std::ios::trunc);
   mfs << "{\n"
-      << "  \"name\": \"[Skin Swap] Ben & Aliens Young <-> Teen\",\n"
+      << "  \"name\": \"[Skin Swap] Aliens Young <-> Teen (GUID Fix)\",\n"
       << "  \"author\": \"Omniverse Dev Kit\",\n"
-      << "  \"version\": \"1.0.0\",\n"
-      << "  \"description\": \"Troca todas as skins Young <-> Teen (Ben, Cannonbolt, Arctiguana, Diamondhead, Wildmutt, Wildvine, Four Arms).\"\n"
+      << "  \"version\": \"1.0.3\",\n"
+      << "  \"description\": \"Troca os 6 pares $SKIN_* Young <-> Teen com correcao automatica de GUID BE64.\"\n"
       << "}\n";
   return true;
 }
 
-// 1-Click Debug $TEST_CHAR_Arctiguana or Boss Swap mod generator
+// 1-Click Playable $CHAR_* swap mod generator with automatic BE64 GUID patching
 inline bool GenerateOmniverseCharSwapMod(const std::filesystem::path& extracted_dir,
                                          const std::filesystem::path& mods_dir,
                                          const std::string& mod_folder,
@@ -432,18 +513,17 @@ inline bool GenerateOmniverseCharSwapMod(const std::filesystem::path& extracted_
   }
   const auto mod_dir = mods_dir / mod_folder;
   std::filesystem::create_directories(mod_dir / "EntityTemplates", ec);
-  std::filesystem::copy_file(src_path, mod_dir / "EntityTemplates" / dst_et,
-                             std::filesystem::copy_options::overwrite_existing, ec);
-  if (ec) {
-    error_out = "Falha ao copiar arquivo de swap: " + ec.message();
+  if (!SwapEntityTemplateWithGuidFix(src_path, dst_et, mod_dir / "EntityTemplates" / dst_et,
+                                     error_out)) {
     return false;
   }
   std::ofstream mfs(mod_dir / "mod.json", std::ios::trunc);
   mfs << "{\n"
       << "  \"name\": \"" << display_name << "\",\n"
       << "  \"author\": \"Omniverse Dev Kit\",\n"
-      << "  \"version\": \"1.0.0\",\n"
-      << "  \"description\": \"Swap nao-destrutivo: " << src_et << " -> " << dst_et << ".\"\n"
+      << "  \"version\": \"1.0.3\",\n"
+      << "  \"description\": \"Swap jogavel nao-destrutivo com GUID corrigido: " << src_et
+      << " -> " << dst_et << ".\"\n"
       << "}\n";
   return true;
 }

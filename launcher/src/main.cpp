@@ -1775,7 +1775,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           std::string err;
           if (omniverse_devkit::GenerateYoungTeenSkinSwapMod(game_root, state.mods_dir, err)) {
             state.RefreshMods();
-            state.SetToast("Mod ov_skin_swap_young_teen criado! Ative na lista abaixo.", false, now_sec);
+            if (!state.IsModEnabled("ov_skin_swap_young_teen")) {
+              state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
+                                               "ov_skin_swap_young_teen");
+            }
+            std::string save_err;
+            omniverse::SaveAppConfig(state.config_path, state.config, save_err);
+            state.SetToast("Mod ov_skin_swap_young_teen criado (6 pares $SKIN_* + GUID fix) e ativado!", false, now_sec);
           } else {
             state.SetToast(err, true, now_sec);
           }
@@ -1789,24 +1795,42 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                   game_root, state.mods_dir, "ov_debug_arctiguana",
                   "[Debug] $TEST_CHAR_Arctiguana", "A761B1AEC7263828.et", "1B3A70C3C731EC84.et", err)) {
             state.RefreshMods();
-            state.SetToast("Mod ov_debug_arctiguana criado!", false, now_sec);
+            if (!state.IsModEnabled("ov_debug_arctiguana")) {
+              state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
+                                               "ov_debug_arctiguana");
+            }
+            std::string save_err;
+            omniverse::SaveAppConfig(state.config_path, state.config, save_err);
+            state.SetToast("Mod ov_debug_arctiguana criado (GUID fix) e ativado!", false, now_sec);
           } else {
             state.SetToast(err, true, now_sec);
           }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Gerar Mod: Malware Jogavel (Exp.)")) {
-          state.SyncConfigFromBuffers();
-          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
-          std::string err;
-          if (omniverse_devkit::GenerateOmniverseCharSwapMod(
-                  game_root, state.mods_dir, "ov_boss_malware",
-                  "[Boss Swap] Malware (Slot Four Arms)", "395E6A51AC8B7E4D.et", "BD87362B73748C95.et", err)) {
-            state.RefreshMods();
-            state.SetToast("Mod ov_boss_malware criado!", false, now_sec);
-          } else {
-            state.SetToast(err, true, now_sec);
+        if (ImGui::Button("Preset Malware (Jogavel - Cores)")) {
+          // Remove stale AI-boss swap mod if present (Malware boss template lacks PlayerInput)
+          std::error_code ec;
+          const auto old_malware = state.mods_dir / "ov_boss_malware";
+          if (std::filesystem::exists(old_malware, ec)) {
+            std::filesystem::remove_all(old_malware, ec);
           }
+          auto pos = std::find(state.config.enabled_mods.begin(),
+                               state.config.enabled_mods.end(), "ov_boss_malware");
+          if (pos != state.config.enabled_mods.end()) {
+            state.config.enabled_mods.erase(pos);
+          }
+          state.config.colors.enabled = true;
+          state.config.colors.jacket_r = 32;
+          state.config.colors.jacket_g = 24;
+          state.config.colors.jacket_b = 28;
+          state.config.colors.omnitrix_r = 255;
+          state.config.colors.omnitrix_g = 35;
+          state.config.colors.omnitrix_b = 35;
+          state.config.colors.neon_only_mode = false;
+          state.RefreshMods();
+          std::string save_err;
+          omniverse::SaveAppConfig(state.config_path, state.config, save_err);
+          state.SetToast("Preset Malware ativado (sem travamento! ov_boss_malware antigo removido).", false, now_sec);
         }
         ImGui::SameLine();
         if (ImGui::Button("Exportar CSV Traducao (.loc)")) {
@@ -1820,6 +1844,56 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             OpenPathInExplorer(out_csv.parent_path());
           } else {
             state.SetToast(err, true, now_sec);
+          }
+        }
+        ImGui::Spacing();
+        ImGui::TextDisabled("Swap Jogavel entre Aliens ($CHAR_* com correcao automatica de GUID BE64):");
+        {
+          const auto& catalog = omniverse_devkit::GetPlayableCharCatalog();
+          static int src_idx = 0;
+          static int dst_idx = 12;  // Four Arms default target
+          ImGui::SetNextItemWidth(200.0f);
+          if (ImGui::BeginCombo("Origem##OvSwapSrc", catalog[src_idx].label)) {
+            for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
+              if (ImGui::Selectable(catalog[i].label, i == src_idx)) src_idx = i;
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(200.0f);
+          if (ImGui::BeginCombo("Slot Alvo##OvSwapDst", catalog[dst_idx].label)) {
+            for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
+              if (ImGui::Selectable(catalog[i].label, i == dst_idx)) dst_idx = i;
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          if (ImGui::Button("Gerar & Ativar Swap")) {
+            if (src_idx == dst_idx) {
+              state.SetToast("Escolha dois aliens diferentes para fazer swap.", true, now_sec);
+            } else {
+              state.SyncConfigFromBuffers();
+              const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+              const std::string slug_src = omniverse_devkit::SanitizeFilename(catalog[src_idx].label);
+              const std::string slug_dst = omniverse_devkit::SanitizeFilename(catalog[dst_idx].label);
+              const std::string mod_folder = "ov_swap_" + slug_src + "_to_" + slug_dst;
+              const std::string disp = std::string("[Swap] ") + catalog[src_idx].label + " -> " + catalog[dst_idx].label;
+              std::string err;
+              if (omniverse_devkit::GenerateOmniverseCharSwapMod(
+                      game_root, state.mods_dir, mod_folder, disp,
+                      catalog[src_idx].et_file, catalog[dst_idx].et_file, err)) {
+                state.RefreshMods();
+                auto pos = std::find(state.config.enabled_mods.begin(),
+                                     state.config.enabled_mods.end(), mod_folder);
+                if (pos != state.config.enabled_mods.end()) state.config.enabled_mods.erase(pos);
+                state.config.enabled_mods.insert(state.config.enabled_mods.begin(), mod_folder);
+                std::string save_err;
+                omniverse::SaveAppConfig(state.config_path, state.config, save_err);
+                state.SetToast("Swap " + disp + " gerado e ativado!", false, now_sec);
+              } else {
+                state.SetToast(err, true, now_sec);
+              }
+            }
           }
         }
         ImGui::EndChild();
