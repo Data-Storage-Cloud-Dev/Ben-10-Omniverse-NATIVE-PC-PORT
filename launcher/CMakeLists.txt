@@ -47,6 +47,7 @@ set(OMNIVERSE_SHARED_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../omniverse_recomp
 add_executable(
   OmniverseLauncher WIN32
   src/main.cpp
+  src/launcher.rc
   "${OMNIVERSE_SHARED_CONFIG_DIR}/app_config.cpp"
 )
 
@@ -59,7 +60,7 @@ target_compile_definitions(
     _UNICODE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
-    OMNIVERSE_BUILD_VERSION="1.0.4"
+    OMNIVERSE_BUILD_VERSION="1.0.5"
     OMNIVERSE_GIT_COMMIT="${OMNIVERSE_GIT_COMMIT}"
 )
 

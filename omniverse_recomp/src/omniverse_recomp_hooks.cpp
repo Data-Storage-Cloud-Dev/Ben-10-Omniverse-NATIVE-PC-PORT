@@ -230,11 +230,10 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   const u32 dw0 = view.Load<u32>(fetch_const_addr + 0u);
   const u32 dw1 = view.Load<u32>(fetch_const_addr + 4u);
   const u32 dw2 = view.Load<u32>(fetch_const_addr + 8u);
-  const u32 dw4 = view.Load<u32>(fetch_const_addr + 16u);
   const u32 dw5 = view.Load<u32>(fetch_const_addr + 20u);
 
-  // Only 2D textures (type == 2)
-  if ((dw0 & 0x3u) != 2u) {
+  // Only non-stacked 2D textures (type == 2, stacked == 0, dimension == 1 k2DOrStacked)
+  if ((dw0 & 0x3u) != 2u || ((dw1 >> 10) & 0x1u) != 0u || ((dw5 >> 9) & 0x3u) != 1u) {
     return;
   }
 
@@ -249,7 +248,12 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
 
   const u32 width = (dw2 & 0x1FFFu) + 1u;
   const u32 height = ((dw2 >> 13) & 0x1FFFu) + 1u;
-  if (width < 16u || width > 2048u || height < 16u || height > 2048u) {
+  // Restrict strictly to power-of-two textures in [32, 1024] so we never touch
+  // 1280x1024 render targets, UI atlases, or odd buffers.
+  auto is_pow2_tex = [](u32 v) {
+    return v >= 32u && v <= 1024u && (v & (v - 1u)) == 0u;
+  };
+  if (!is_pow2_tex(width) || !is_pow2_tex(height)) {
     return;
   }
 
@@ -272,19 +276,14 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   }
 
   const bool tiled = ((dw0 >> 31) & 0x1u) != 0u;
-  const u32 pitch_px = ((dw0 >> 22) & 0x1FFu) << 5;
   const size_t block_size = is_dxt1 ? 8u : 16u;
 
-  u32 w_blk = (std::max(width, pitch_px) + 3u) / 4u;
-  u32 h_blk = (height + 3u) / 4u;
-  if (tiled) {
-    // Xenos macro-tiles DXT blocks in 32x32 block tiles (128x128 px).
-    // Each DXT block's color endpoints stay contiguous inside the 8/16B block.
-    w_blk = (w_blk + 31u) & ~31u;
-    h_blk = (h_blk + 31u) & ~31u;
-  }
-  const size_t byte_size = static_cast<size_t>(w_blk) * static_cast<size_t>(h_blk) * block_size;
-  if (byte_size > 16u * 1024u * 1024u) {
+  // Use EXACT unpadded mip-0 byte size (guaranteed <= real allocation so we never
+  // overflow into adjacent vertex buffers in guest physical RAM).
+  const size_t w_blk = (width + 3u) / 4u;
+  const size_t h_blk = (height + 3u) / 4u;
+  const size_t byte_size = w_blk * h_blk * block_size;
+  if (byte_size == 0u || byte_size > 4u * 1024u * 1024u) {
     return;
   }
 
@@ -301,32 +300,6 @@ void TryRecolorBoundTexture(u32 fetch_const_addr) {
   RecolorPhysRange(view, phys_addr, byte_size, is_dxt1, big_endian, omni_t, jacket_t, rook_t,
                    cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled, changed, "mip0", width,
                    height);
-
-  // Also recolor mipmap chain (dw4 mip_max_level bits 6..9, dw5 mip_address bits 12..31)
-  const u32 mip_max_level = (dw4 >> 6) & 0xFu;
-  const u32 mip_phys = (dw5 & 0xFFFFF000u) & 0x1FFFFFFFu;
-  if (mip_max_level > 0u && mip_phys != 0u && mip_phys != phys_addr) {
-    size_t mip_bytes = 0;
-    u32 mw = width;
-    u32 mh = height;
-    for (u32 lv = 1; lv <= std::min<u32>(mip_max_level, 10u); ++lv) {
-      mw = std::max(1u, mw >> 1);
-      mh = std::max(1u, mh >> 1);
-      u32 mwb = (mw + 3u) / 4u;
-      u32 mhb = (mh + 3u) / 4u;
-      if (tiled) {
-        mwb = (mwb + 31u) & ~31u;
-        mhb = (mhb + 31u) & ~31u;
-      }
-      mip_bytes += static_cast<size_t>(mwb) * static_cast<size_t>(mhb) * block_size;
-      if (mip_bytes >= 8u * 1024u * 1024u) break;
-    }
-    if (mip_bytes > 0u && mip_bytes <= 8u * 1024u * 1024u) {
-      RecolorPhysRange(view, mip_phys, mip_bytes, is_dxt1, big_endian, omni_t, jacket_t, rook_t,
-                       cfg.neon_only_mode, hue_tol, cfg.rook_tint_enabled, changed, "mips", width,
-                       height);
-    }
-  }
 
   if (changed > 0) {
     static std::atomic<uint32_t> log_count{0};

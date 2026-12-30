@@ -1769,22 +1769,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
                            "Gerador Rapido de Mods Omniverse (LZF / Skins / Traducao PT-BR)");
         ImGui::Separator();
-        if (ImGui::Button("Gerar Mod: Skins Young <-> Teen")) {
-          state.SyncConfigFromBuffers();
-          const auto game_root = omniverse::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
-          std::string err;
-          if (omniverse_devkit::GenerateYoungTeenSkinSwapMod(game_root, state.mods_dir, err)) {
-            state.RefreshMods();
-            if (!state.IsModEnabled("ov_skin_swap_young_teen")) {
-              state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
-                                               "ov_skin_swap_young_teen");
-            }
-            std::string save_err;
-            omniverse::SaveAppConfig(state.config_path, state.config, save_err);
-            state.SetToast("Mod ov_skin_swap_young_teen criado (6 pares $SKIN_* + GUID fix) e ativado!", false, now_sec);
-          } else {
-            state.SetToast(err, true, now_sec);
+        if (ImGui::Button("Limpar Mod Young/Teen Antigo")) {
+          // Young/Teen $SKIN_* swap crashed with ACCESS_VIOLATION (0x47693743) due to incompatible
+          // bone/mesh indices between Teen and Young templates.
+          std::error_code ec;
+          const auto old_yt = state.mods_dir / "ov_skin_swap_young_teen";
+          if (std::filesystem::exists(old_yt, ec)) {
+            std::filesystem::remove_all(old_yt, ec);
           }
+          auto pos = std::find(state.config.enabled_mods.begin(),
+                               state.config.enabled_mods.end(), "ov_skin_swap_young_teen");
+          if (pos != state.config.enabled_mods.end()) {
+            state.config.enabled_mods.erase(pos);
+          }
+          state.RefreshMods();
+          std::string save_err;
+          omniverse::SaveAppConfig(state.config_path, state.config, save_err);
+          state.SetToast("Mod ov_skin_swap_young_teen removido (incompativel com esqueletos Teen/Young).", false, now_sec);
         }
         ImGui::SameLine();
         if (ImGui::Button("Gerar Mod: Debug Arctiguana")) {
@@ -1853,7 +1854,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           static int src_idx = 0;
           static int dst_idx = 12;  // Four Arms default target
           ImGui::SetNextItemWidth(200.0f);
-          if (ImGui::BeginCombo("Origem##OvSwapSrc", catalog[src_idx].label)) {
+          if (ImGui::BeginCombo("Jogar como (Novo Alien)##OvSwapSrc", catalog[src_idx].label)) {
             for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
               if (ImGui::Selectable(catalog[i].label, i == src_idx)) src_idx = i;
             }
@@ -1861,7 +1862,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
           ImGui::SameLine();
           ImGui::SetNextItemWidth(200.0f);
-          if (ImGui::BeginCombo("Slot Alvo##OvSwapDst", catalog[dst_idx].label)) {
+          if (ImGui::BeginCombo("Substituir (Alien no Jogo)##OvSwapDst", catalog[dst_idx].label)) {
             for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
               if (ImGui::Selectable(catalog[i].label, i == dst_idx)) dst_idx = i;
             }
@@ -1895,6 +1896,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
               }
             }
           }
+          ImGui::TextDisabled("Resultado: ao virar %s no jogo, voce jogara como %s.",
+                              catalog[dst_idx].label, catalog[src_idx].label);
         }
         ImGui::EndChild();
 
