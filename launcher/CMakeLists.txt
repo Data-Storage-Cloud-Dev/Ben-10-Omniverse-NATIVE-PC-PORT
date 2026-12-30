@@ -44,12 +44,20 @@ endif ()
 
 set(OMNIVERSE_SHARED_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../omniverse_recomp/src")
 
-add_executable(
-  OmniverseLauncher WIN32
+set(_omniverse_launcher_sources
   src/main.cpp
-  src/launcher.rc
   "${OMNIVERSE_SHARED_CONFIG_DIR}/app_config.cpp"
 )
+if (WIN32)
+  find_program(_win_rc_compiler NAMES llvm-rc rc HINTS "C:/Program Files/LLVM/bin")
+  if (_win_rc_compiler)
+    set(CMAKE_RC_COMPILER "${_win_rc_compiler}" CACHE FILEPATH "" FORCE)
+    enable_language(RC)
+    list(APPEND _omniverse_launcher_sources src/launcher.rc)
+  endif ()
+endif ()
+
+add_executable(OmniverseLauncher WIN32 ${_omniverse_launcher_sources})
 
 target_include_directories(OmniverseLauncher PRIVATE "${OMNIVERSE_SHARED_CONFIG_DIR}")
 
